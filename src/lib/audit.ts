@@ -200,11 +200,6 @@ export async function auditChecks(rows: AuditRequest[], f: AuditFilters, t: Thre
     }),
   );
   add(
-    { key: "self-received", title: "Requester also recorded as receiving the cash, above the voucher limit", why: "Worth confirming the payee is genuine when the person asking is also the person collecting.", level: "info" },
-    rows.filter((r) => r.type.category === "EXPENSE" && r.settleMethod === "Cash" && r.amount >= t.voucherLimit && (r.settleParty ?? r.payee ?? r.requester.name) === r.requester.name)
-      .map((r) => ({ id: r.id, ref: r.refNo, note: `${money(r.amount)} to ${r.requester.name}` })),
-  );
-  add(
     { key: "slow", title: "Took more than two weeks to approve", why: "Long delays can mean money was spent before approval.", level: "info" },
     rows.filter((r) => r.submittedAt && r.completedAt && r.completedAt.getTime() - r.submittedAt.getTime() > 14 * DAY)
       .map((r) => ({ id: r.id, ref: r.refNo, note: `${Math.round((r.completedAt!.getTime() - r.submittedAt!.getTime()) / DAY)} days` })),
