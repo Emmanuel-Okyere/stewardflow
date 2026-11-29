@@ -32,6 +32,8 @@ export const getCurrentUser = cache(async () => {
     hasOversight: user.roles.some((r) => r.role.oversight || r.role.isAdmin),
     departmentIds: user.memberships.map((m) => m.departmentId),
     elderDepartmentIds: user.eldersOf.map((d) => d.id),
+    /** Audit page and audit packs: administrators, auditors and the treasury */
+    canAudit: user.roles.some((r) => r.role.isAdmin || ["AUDITOR", "TREASURER", "ASST_TREASURER"].includes(r.role.key)),
     /** Analytics (finance & activity reports) */
     canViewReports: user.roles.some((r) => r.role.reportsAccess || r.role.isAdmin),
     /** Committee kinds this person sits on: BUDGET, PROGRAMME, GENERAL */

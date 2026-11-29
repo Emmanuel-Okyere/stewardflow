@@ -24,6 +24,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
         isAdmin: user.isAdmin,
         hasSignature: !!user.signatureKey,
         canViewReports: user.canViewReports,
+        canAudit: user.canAudit,
       }}
       org={{ name: org.name, logoUrl: fileUrl(org.logoKey) }}
       pendingCount={pendingCount}

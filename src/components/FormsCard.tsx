@@ -3,6 +3,7 @@ import { FileText, Printer, Banknote, HandCoins } from "lucide-react";
 import { bandLabel, DOC_INFO, docNumber, requestDocs, type DocKind } from "@/lib/documents";
 import { date, money } from "@/lib/format";
 import { RecordPaymentForm } from "./RecordPaymentForm";
+import type { Person } from "./SettlementFields";
 
 type R = {
   id: string; status: string; amount: number; currency: string; payee: string | null;
@@ -13,8 +14,8 @@ type R = {
 
 /** Which paper forms apply to this request and the treasury's payment/receipt record */
 export function FormsCard({
-  r, thresholds, canRecordPayment, settledBy,
-}: { r: R; thresholds: { voucherLimit: number; sdaThreshold: number }; canRecordPayment: boolean; settledBy?: string | null }) {
+  r, thresholds, canRecordPayment, settledBy, payeeName, people = [],
+}: { r: R; thresholds: { voucherLimit: number; sdaThreshold: number }; canRecordPayment: boolean; settledBy?: string | null; payeeName?: string; people?: Person[] }) {
   const docs: DocKind[] = requestDocs(r, thresholds);
   const income = r.type.category === "INCOME";
   const fmt = (n: number) => money(n, r.currency);
@@ -68,7 +69,7 @@ export function FormsCard({
       ) : (
         canRecordPayment && (
           <div className={docs.length ? "mt-4" : ""}>
-            <RecordPaymentForm requestId={r.id} amount={r.amount} currency={r.currency} payee={r.payee} />
+            <RecordPaymentForm requestId={r.id} amount={r.amount} currency={r.currency} payee={payeeName ?? r.payee} people={people} />
           </div>
         )
       )}

@@ -3,7 +3,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
 import {
-  LayoutDashboard, Inbox, FileStack, PlusCircle, Users, Network, Workflow, ShieldCheck, Mail, Settings,
+  LayoutDashboard, Inbox, FileStack, PlusCircle, Users, Network, Workflow, ShieldCheck, Mail, Settings, FileSearch,
   LogOut, Menu, X, UserCircle2, CalendarClock, Church, ClipboardList, FileBarChart2, BarChart3, CalendarRange, UsersRound,
 } from "lucide-react";
 import { Logo } from "./Logo";
@@ -11,7 +11,7 @@ import { Avatar } from "./ui";
 
 type Props = {
   children: React.ReactNode;
-  user: { name: string; email: string; roles: string[]; isAdmin: boolean; hasSignature: boolean; canViewReports: boolean };
+  user: { name: string; email: string; roles: string[]; isAdmin: boolean; hasSignature: boolean; canViewReports: boolean; canAudit?: boolean };
   org: { name: string; logoUrl: string | null };
   pendingCount: number;
   logout: () => Promise<void>;
@@ -32,6 +32,7 @@ export function AppShell({ children, user, org, pendingCount, logout }: Props) {
     { href: "/plans", label: "Budget & Programmes", Icon: ClipboardList },
     { href: "/dept-reports", label: "Dept. reports", Icon: FileBarChart2 },
     ...(user.canViewReports ? [{ href: "/analytics", label: "Analytics", Icon: BarChart3 }] : []),
+    ...(user.canAudit ? [{ href: "/audit", label: "Audit", Icon: FileSearch }] : []),
   ];
   const admin = [
     { href: "/admin/members", label: "Members", Icon: Users },

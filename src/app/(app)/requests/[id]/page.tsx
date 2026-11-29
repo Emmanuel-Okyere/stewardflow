@@ -54,6 +54,22 @@ export default async function RequestPage({ params }: { params: Promise<{ id: st
   const org = await requireOrg();
   const settledBy = r.settledById ? (await db.user.findUnique({ where: { id: r.settledById }, select: { name: true } }))?.name : null;
   const isTreasury = user.isAdmin || user.roleKeys.some((k) => ["TREASURER", "ASST_TREASURER"].includes(k));
+  // members for "Received by" / "Handed in by": treasury team first
+  const loadPeople = async () =>
+    (await db.user.findMany({
+      where: { isActive: true },
+      orderBy: { name: "asc" },
+      select: {
+        name: true,
+        roles: { select: { role: { select: { key: true } } } },
+        memberships: { where: { isActive: true }, select: { department: { select: { code: true, name: true } } } },
+      },
+    })).map((u) => ({
+      name: u.name,
+      treasury:
+        u.roles.some((x) => ["TREASURER", "ASST_TREASURER"].includes(x.role.key)) ||
+        u.memberships.some((m) => m.department.code === "TRS" || /treasur/i.test(m.department.name)),
+    }));
   const showForms = r.type.category === "EXPENSE" || !!r.settleMethod;
   // Was this request started on an older version of its approval route?
   const currentRoute = r.type.steps.filter((s) => s.minAmount == null || r.amount >= s.minAmount).map((s) => s.name).join("|");
@@ -238,7 +254,7 @@ export default async function RequestPage({ params }: { params: Promise<{ id: st
               signatureUrl={fileUrl(user.signatureKey)}
               settlement={
                 pending.capturesSettlement
-                  ? { category: r.type.category, declared: r.amount, currency: r.currency, payee: r.payee ?? r.requester.name }
+                  ? { category: r.type.category, declared: r.amount, currency: r.currency, payee: r.payee ?? r.requester.name, people: await loadPeople() }
                   : null
               }
             />
@@ -258,6 +274,8 @@ export default async function RequestPage({ params }: { params: Promise<{ id: st
               thresholds={{ voucherLimit: org.voucherLimit, sdaThreshold: org.sdaThreshold }}
               canRecordPayment={isTreasury && r.status === "APPROVED" && r.type.category === "EXPENSE"}
               settledBy={settledBy}
+              payeeName={r.payee ?? r.requester.name}
+              people={isTreasury && r.status === "APPROVED" && r.type.category === "EXPENSE" && !r.settleMethod ? await loadPeople() : []}
             />
           )}
 

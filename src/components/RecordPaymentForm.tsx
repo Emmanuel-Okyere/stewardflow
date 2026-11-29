@@ -4,10 +4,10 @@ import { Banknote } from "lucide-react";
 import { recordPaymentAction } from "@/app/(app)/requests/actions";
 import { Flash } from "./ui";
 import { SubmitButton } from "./SubmitButton";
-import { SettlementFields } from "./SettlementFields";
+import { SettlementFields, type Person } from "./SettlementFields";
 
 /** Optional for the treasury on approved expenses below the SDA threshold, so the cheque no. prints on the forms */
-export function RecordPaymentForm({ requestId, amount, currency, payee }: { requestId: string; amount: number; currency: string; payee: string | null }) {
+export function RecordPaymentForm({ requestId, amount, currency, payee, people = [] }: { requestId: string; amount: number; currency: string; payee: string | null; people?: Person[] }) {
   const [open, setOpen] = useState(false);
   const [state, action] = useActionState(recordPaymentAction, null);
   if (state?.ok) return <Flash ok={state.ok} />;
@@ -21,7 +21,7 @@ export function RecordPaymentForm({ requestId, amount, currency, payee }: { requ
     <form action={action} className="space-y-3">
       <Flash error={state?.error} />
       <input type="hidden" name="requestId" value={requestId} />
-      <SettlementFields category="EXPENSE" declared={amount} currency={currency} payee={payee} />
+      <SettlementFields category="EXPENSE" declared={amount} currency={currency} payee={payee} people={people} />
       <div className="flex gap-2">
         <SubmitButton className="btn-primary flex-1">Save payment</SubmitButton>
         <button type="button" onClick={() => setOpen(false)} className="btn-ghost">Cancel</button>
