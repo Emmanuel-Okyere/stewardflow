@@ -29,8 +29,8 @@ export default async function Outbox({ searchParams }: { searchParams: Promise<{
   ]);
   const count = (s: string) => counts.find((c) => c.status === s)?._count ?? 0;
   const channels = [
-    { label: "Email (SMTP)", on: mailEnabled(), Icon: Mail, hint: "Set SMTP_HOST, SMTP_PORT, SMTP_USER, SMTP_PASS and MAIL_FROM" },
-    { label: "SMS (GIANT SMS)", on: smsEnabled(), Icon: MessageSquareText, hint: "Set GIANTSMS_SENDER_ID and GIANTSMS_TOKEN (or USERNAME + PASSWORD)" },
+    { label: "Email (SMTP)", on: mailEnabled(), Icon: Mail },
+    { label: "SMS (GIANT SMS)", on: smsEnabled(), Icon: MessageSquareText },
   ];
   const filters: [string, string][] = [["", "All"], ["email", "Email"], ["sms", "SMS"]];
 
@@ -59,7 +59,7 @@ export default async function Outbox({ searchParams }: { searchParams: Promise<{
                 {c.label}
                 {c.on ? <CheckCircle2 size={15} className="text-emerald-600" /> : <CircleOff size={15} className="text-slate-400" />}
               </p>
-              <p className="text-xs text-muted">{c.on ? "Connected" : `Not set up. Messages are logged only. ${c.hint} in .env.`}</p>
+              <p className="text-xs text-muted">{c.on ? "Connected" : "Not connected"}</p>
             </div>
           </div>
         ))}

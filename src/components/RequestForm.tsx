@@ -95,7 +95,7 @@ export function RequestForm({
               </div>
             ) : expense && people.length > 0 ? (
               <div>
-                <label className="label">Paid to</label>
+                <label className="label">Pay to</label>
                 <SearchSelect name="payee" defaultValue={initial?.payee ?? me} className="input">
                   {people.map((p) => <option key={p.id} value={p.name}>{p.name === me ? `${p.name} (me)` : p.name}</option>)}
                 </SearchSelect>

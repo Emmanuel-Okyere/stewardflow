@@ -168,7 +168,7 @@ export function ExpenseRequestForm({ r, org }: { r: PrintRequest; org: FormOrg }
 
       <p className="mt-5 font-bold">Special Instruction:</p>
       <div className="mt-2 min-h-[110px] whitespace-pre-wrap bg-[#f2f2f2] p-3 text-[#1b2a6b]">
-        {[r.title, r.description, r.payee && r.payee !== r.requester.name ? `Paid to: ${r.payee}` : ""].filter(Boolean).join("\n")}
+        {[r.title, r.description, r.payee && r.payee !== r.requester.name ? `Pay to: ${r.payee}` : ""].filter(Boolean).join("\n")}
       </div>
 
       <div className="mt-6">
