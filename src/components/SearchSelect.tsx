@@ -45,6 +45,8 @@ export function SearchSelect({
   const root = useRef<HTMLDivElement>(null);
   const searchRef = useRef<HTMLInputElement>(null);
   const button = useRef<HTMLButtonElement>(null);
+  const hidden = useRef<HTMLInputElement>(null);
+  const picked = useRef(false);
   const listId = useId();
   const searchable = options.length > 6;
   const selected = options.find((o) => o.value === current);
@@ -65,8 +67,15 @@ export function SearchSelect({
     return () => document.removeEventListener("mousedown", close);
   }, [open]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => setActive(0), [q]);
+  // let the surrounding form know (e.g. filters that apply themselves), once the hidden input holds the new value
+  useEffect(() => {
+    if (!picked.current) return;
+    picked.current = false;
+    hidden.current?.dispatchEvent(new Event("change", { bubbles: true }));
+  }, [current]);
 
   const choose = (v: string) => {
+    if (v !== current) picked.current = true;
     if (value === undefined) setInner(v);
     onChange?.(v);
     setOpen(false);
@@ -85,6 +94,8 @@ export function SearchSelect({
       {name && (
         // a real (visually hidden) input so `required` triggers the browser's own check
         <input
+          ref={hidden}
+          data-search-select=""
           tabIndex={-1}
           aria-hidden
           name={name}

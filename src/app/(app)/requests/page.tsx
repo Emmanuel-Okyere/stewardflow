@@ -9,6 +9,7 @@ import { Empty, PageHeader } from "@/components/ui";
 import { RequestList } from "@/components/RequestList";
 
 import { SearchSelect } from "@/components/SearchSelect";
+import { LiveFilterForm } from "@/components/LiveFilterForm";
 export const metadata = { title: "Requests" };
 const PAGE = 15;
 
@@ -69,7 +70,7 @@ export default async function Requests({ searchParams }: { searchParams: Promise
             </Link>
           ))}
         </div>
-        <form className="flex flex-wrap gap-2 border-b border-line p-3">
+        <LiveFilterForm className="flex flex-wrap gap-2 border-b border-line p-3">
           {sp.scope && <input type="hidden" name="scope" value={sp.scope} />}
           <label className="relative min-w-[200px] flex-[2_1_220px]">
             <Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-muted" />
@@ -89,8 +90,7 @@ export default async function Requests({ searchParams }: { searchParams: Promise
             <option value="">All departments</option>
             {depts.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
           </SearchSelect>
-          <button className="btn-secondary">Filter</button>
-        </form>
+        </LiveFilterForm>
         {rows.length === 0 ? (
           <Empty title="No requests match" icon={FileStack} />
         ) : (

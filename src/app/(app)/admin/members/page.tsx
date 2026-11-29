@@ -7,6 +7,7 @@ import { positionLabel } from "@/lib/format";
 import { Avatar, Empty, PageHeader } from "@/components/ui";
 
 import { SearchSelect } from "@/components/SearchSelect";
+import { LiveFilterForm } from "@/components/LiveFilterForm";
 export const metadata = { title: "Members" };
 
 export default async function Members({ searchParams }: { searchParams: Promise<{ q?: string; dept?: string; role?: string; status?: string }> }) {
@@ -35,7 +36,7 @@ export default async function Members({ searchParams }: { searchParams: Promise<
         actions={<Link href="/admin/members/new" className="btn-primary"><UserPlus size={17} /> Add member</Link>}
       />
       <div className="card overflow-hidden">
-        <form className="flex flex-wrap gap-2 border-b border-line p-3">
+        <LiveFilterForm className="flex flex-wrap gap-2 border-b border-line p-3">
           <label className="relative min-w-[200px] flex-[2_1_220px]">
             <Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-muted" />
             <input name="q" defaultValue={sp.q} placeholder="Search members" className="input !pl-9" />
@@ -45,8 +46,7 @@ export default async function Members({ searchParams }: { searchParams: Promise<
           <select name="status" defaultValue={sp.status ?? ""} className="input flex-1 sm:!w-auto">
             <option value="">Active</option><option value="nosig">Missing signature</option><option value="invited">Invite pending</option><option value="inactive">Inactive</option>
           </select>
-          <button className="btn-secondary">Filter</button>
-        </form>
+        </LiveFilterForm>
         {users.length === 0 ? <Empty title="No members match" icon={Users} /> : (
           <ul className="divide-y divide-line">
             {users.map((u) => (
