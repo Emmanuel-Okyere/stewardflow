@@ -154,7 +154,7 @@ export default async function RequestPage({ params }: { params: Promise<{ id: st
                 )}
                 <div><dt className="label">Department</dt><dd className="font-semibold">{r.department.name}</dd></div>
                 <div><dt className="label">Raised by</dt><dd className="font-semibold">{r.requester.name}</dd></div>
-                {r.payee && <div><dt className="label">{r.type.category === "INCOME" ? "Source" : "Payee"}</dt><dd className="font-semibold">{r.payee}</dd></div>}
+                {r.type.category === "INCOME" ? r.payee && <div><dt className="label">Source</dt><dd className="font-semibold">{r.payee}</dd></div> : r.type.hasAmount && <div><dt className="label">Paid to</dt><dd className="font-semibold">{r.payee ?? r.requester.name}</dd></div>}
                 <div><dt className="label">{r.type.category === "INCOME" ? "Date received" : "Needed by"}</dt><dd className="font-semibold">{date(r.neededBy)}</dd></div>
                 <div><dt className="label">Submitted</dt><dd className="font-semibold">{date(r.submittedAt, true)}</dd></div>
               </dl>
@@ -238,7 +238,7 @@ export default async function RequestPage({ params }: { params: Promise<{ id: st
               signatureUrl={fileUrl(user.signatureKey)}
               settlement={
                 pending.capturesSettlement
-                  ? { category: r.type.category, declared: r.amount, currency: r.currency, payee: r.payee }
+                  ? { category: r.type.category, declared: r.amount, currency: r.currency, payee: r.payee ?? r.requester.name }
                   : null
               }
             />

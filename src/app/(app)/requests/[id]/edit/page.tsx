@@ -22,6 +22,8 @@ export default async function EditRequest({ params }: { params: Promise<{ id: st
       <RequestForm
         type={await typeInfo(r.typeId, org.lineManagerLabel)}
         departments={await departmentsFor(user)}
+        people={await db.user.findMany({ where: { isActive: true }, select: { id: true, name: true }, orderBy: { name: "asc" } })}
+        me={user.name}
         currency={org.currency}
         thresholds={{ voucherLimit: org.voucherLimit, sdaThreshold: org.sdaThreshold }}
         maxFileMb={maxUploadBytes() / 1024 / 1024}

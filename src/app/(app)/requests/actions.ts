@@ -54,7 +54,7 @@ export async function saveRequest(_: unknown, fd: FormData): Promise<{ error?: s
   }
   amount = Math.round(amount * 100) / 100;
 
-  const payee = String(fd.get("payee") || "").trim() || null;
+  const payee = String(fd.get("payee") || "").trim() || null; // income: source; expense: who is paid
   const neededByRaw = String(fd.get("neededBy") || "");
   const files = fd.getAll("files").filter((f): f is File => f instanceof File && f.size > 0);
   for (const f of files) {
@@ -64,7 +64,7 @@ export async function saveRequest(_: unknown, fd: FormData): Promise<{ error?: s
 
   if (intent === "submit") {
     if (type.hasAmount && amount <= 0) return { error: "Enter an amount greater than zero" };
-    if (type.requirePayee && !payee) return { error: `Enter who the ${type.category === "INCOME" ? "money is from" : "payment is to"}` };
+    if (type.category === "INCOME" && type.requirePayee && !payee) return { error: "Enter who the money is from" };
     if (!user.signatureKey) return { error: "Add your signature in My profile before submitting" };
   }
 
@@ -77,7 +77,7 @@ export async function saveRequest(_: unknown, fd: FormData): Promise<{ error?: s
     description: String(fd.get("description") || "").trim() || null,
     amount,
     currency: org.currency,
-    payee,
+    payee: type.category === "INCOME" ? payee : payee ?? user.name,
     neededBy: neededByRaw ? new Date(neededByRaw) : null,
   };
 

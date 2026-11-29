@@ -51,7 +51,7 @@ export function SummarySheet({ r, org, user }: { r: PrintRequest; org: Org; user
           <Field label="Title" value={r.title} wide />
           <Field label="Department" value={r.department.name} />
           <Field label="Raised by" value={r.requester.name} />
-          {r.payee && <Field label={income ? "Source" : "Payee"} value={r.payee} />}
+          {income ? r.payee && <Field label="Source" value={r.payee} /> : <Field label="Paid to" value={r.payee ?? r.requester.name} />}
           <Field label="Date submitted" value={date(r.submittedAt)} />
           <Field label={income ? "Date received" : "Needed by"} value={date(r.neededBy)} />
           {r.type.hasAmount && <Field label="Amount" value={money(r.amount, r.currency)} strong />}

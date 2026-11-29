@@ -16,8 +16,11 @@ type TypeInfo = {
 };
 
 export function RequestForm({
-  type, departments, currency, initial, existingAttachments = 0, thresholds, maxFileMb = 8, maxTotalMb = 12,
+  type, departments, people = [], me = "", currency, initial, existingAttachments = 0, thresholds, maxFileMb = 8, maxTotalMb = 12,
 }: {
+  /** members who can be paid, and the person filling the form (the default) */
+  people?: { id: string; name: string }[];
+  me?: string;
   maxFileMb?: number;
   maxTotalMb?: number;
   thresholds: { voucherLimit: number; sdaThreshold: number };
@@ -85,12 +88,19 @@ export function RequestForm({
             <textarea name="description" rows={4} defaultValue={initial?.description ?? ""} className="input" placeholder="What is this for?" />
           </div>
           <div className="grid gap-4 sm:grid-cols-2">
-            {(type.hasAmount || type.requirePayee) && (
+            {income ? (
               <div>
-                <label className="label">{income ? "Received from / source" : "Payee"}{type.requirePayee ? " *" : ""}</label>
-                <input name="payee" defaultValue={initial?.payee ?? ""} className="input" placeholder={income ? "e.g. Harvest sales, Members' pledges" : "Who should be paid?"} />
+                <label className="label">Received from / source{type.requirePayee ? " *" : ""}</label>
+                <input name="payee" defaultValue={initial?.payee ?? ""} className="input" placeholder="e.g. Harvest sales, Members' pledges" />
               </div>
-            )}
+            ) : expense && people.length > 0 ? (
+              <div>
+                <label className="label">Paid to</label>
+                <SearchSelect name="payee" defaultValue={initial?.payee ?? me} className="input">
+                  {people.map((p) => <option key={p.id} value={p.name}>{p.name === me ? `${p.name} (me)` : p.name}</option>)}
+                </SearchSelect>
+              </div>
+            ) : null}
             <div>
               <label className="label">{income ? "Date received" : "Needed by"}</label>
               <input name="neededBy" type="date" defaultValue={initial?.neededBy ?? ""} className="input" />

@@ -45,12 +45,8 @@ export function SettlementFields({
       {!income && (
         <>
           <div>
-            <label className="label">Amount paid to</label>
-            <input name="paidTo" defaultValue={payee ?? ""} className="input" />
-          </div>
-          <div>
             <label className="label">Received by</label>
-            <input name="settleParty" className="input" placeholder="Person who collects the money" />
+            <input name="settleParty" className="input" placeholder={`Leave blank if ${payee ?? "the requester"} collects it`} />
           </div>
         </>
       )}

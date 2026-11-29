@@ -326,7 +326,6 @@ function settlementData(category: string, s: Settlement | undefined, declared: n
     settleParty: s?.party?.trim() || null,
     settledById: userId,
     settledAt: new Date(),
-    ...(s?.paidTo?.trim() ? { payee: s.paidTo.trim() } : {}),
   };
 }
 

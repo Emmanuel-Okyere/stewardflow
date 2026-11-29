@@ -50,7 +50,7 @@ export default async function NewRequest({ searchParams }: { searchParams: Promi
       {departments.length === 0 ? (
         <div className="card"><Empty title="You're not in a department yet">Ask an administrator to add you to one.</Empty></div>
       ) : (
-        <RequestForm type={await typeInfo(chosen.id, org.lineManagerLabel)} departments={departments} currency={org.currency} thresholds={{ voucherLimit: org.voucherLimit, sdaThreshold: org.sdaThreshold }} maxFileMb={maxUploadBytes() / 1024 / 1024} maxTotalMb={maxRequestBytes() / 1024 / 1024} />
+        <RequestForm type={await typeInfo(chosen.id, org.lineManagerLabel)} departments={departments} people={await db.user.findMany({ where: { isActive: true }, select: { id: true, name: true }, orderBy: { name: "asc" } })} me={user.name} currency={org.currency} thresholds={{ voucherLimit: org.voucherLimit, sdaThreshold: org.sdaThreshold }} maxFileMb={maxUploadBytes() / 1024 / 1024} maxTotalMb={maxRequestBytes() / 1024 / 1024} />
       )}
     </>
   );
