@@ -1,0 +1,31 @@
+"use client";
+import { useActionState, useState } from "react";
+import { Banknote } from "lucide-react";
+import { recordPaymentAction } from "@/app/(app)/requests/actions";
+import { Flash } from "./ui";
+import { SubmitButton } from "./SubmitButton";
+import { SettlementFields } from "./SettlementFields";
+
+/** Optional for the treasury on approved expenses below the SDA threshold, so the cheque no. prints on the forms */
+export function RecordPaymentForm({ requestId, amount, currency, payee }: { requestId: string; amount: number; currency: string; payee: string | null }) {
+  const [open, setOpen] = useState(false);
+  const [state, action] = useActionState(recordPaymentAction, null);
+  if (state?.ok) return <Flash ok={state.ok} />;
+  if (!open)
+    return (
+      <button type="button" onClick={() => setOpen(true)} className="btn-secondary w-full">
+        <Banknote size={16} /> Record payment
+      </button>
+    );
+  return (
+    <form action={action} className="space-y-3">
+      <Flash error={state?.error} />
+      <input type="hidden" name="requestId" value={requestId} />
+      <SettlementFields category="EXPENSE" declared={amount} currency={currency} payee={payee} />
+      <div className="flex gap-2">
+        <SubmitButton className="btn-primary flex-1">Save payment</SubmitButton>
+        <button type="button" onClick={() => setOpen(false)} className="btn-ghost">Cancel</button>
+      </div>
+    </form>
+  );
+}

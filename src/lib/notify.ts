@@ -1,0 +1,113 @@
+import "server-only";
+import { db } from "./db";
+import { esc, htmlToText, layout, mailEnabled, sendMail } from "./mail";
+import { sendSms, smsEnabled } from "./sms";
+import { getOrg } from "./org";
+
+/**
+ * One notification -> an email and/or an SMS, depending on what is configured
+ * and on the person's preferences. Every message is written to the outbox
+ * (EmailLog) first, then delivered; failures are retried up to MAX_ATTEMPTS and
+ * can be retried again from Admin -> Message outbox.
+ */
+export type Notice = {
+  userId: string;
+  kind: string;
+  subject: string;
+  html: string; // email body (inside the branded layout)
+  sms: string; // short text message, ideally < 160 characters
+  requestId?: string;
+};
+
+const MAX_ATTEMPTS = 3;
+
+export async function notify(notices: Notice[]) {
+  if (!notices.length) return;
+  const org = await getOrg();
+  const orgName = org?.shortName || org?.name || "StewardFlow";
+  const users = await db.user.findMany({
+    where: { id: { in: [...new Set(notices.map((n) => n.userId))] } },
+    select: { id: true, email: true, phone: true, notifyEmail: true, notifySms: true, isActive: true },
+  });
+  const ids: string[] = [];
+  for (const n of notices) {
+    const u = users.find((x) => x.id === n.userId);
+    if (!u) continue;
+    // Invitations and security notices go out even when alerts are switched off
+    const essential = n.kind === "invite" || n.kind === "security";
+    if (u.email && (u.notifyEmail || essential)) {
+      const html = layout(org?.name ?? "StewardFlow", n.subject, n.html);
+      const row = await db.emailLog.create({
+        data: {
+          channel: "email", to: u.email, subject: n.subject, html, body: htmlToText(n.html), kind: n.kind,
+          userId: u.id, requestId: n.requestId, status: mailEnabled() ? "QUEUED" : "LOGGED",
+        },
+      });
+      if (mailEnabled()) ids.push(row.id);
+    }
+    if (u.phone && (u.notifySms || essential)) {
+      const text = `${orgName}: ${n.sms}`.slice(0, 459); // max 3 SMS segments
+      const row = await db.emailLog.create({
+        data: {
+          channel: "sms", to: u.phone, subject: n.subject, html: "", body: text, kind: n.kind,
+          userId: u.id, requestId: n.requestId, status: smsEnabled() ? "QUEUED" : "LOGGED",
+        },
+      });
+      if (smsEnabled()) ids.push(row.id);
+    }
+  }
+  // Deliver in the background so approvals never wait on SMTP or the SMS gateway
+  if (ids.length) void deliver(ids).catch((e) => console.error("notify", e));
+}
+
+/** Fire-and-forget wrapper used by the workflow */
+export function queueNotices(notices: Notice[]) {
+  void notify(notices).catch((e) => console.error("notify", e));
+}
+
+async function deliver(ids: string[]) {
+  await Promise.all(ids.map(deliverOne));
+}
+
+async function deliverOne(id: string) {
+  // claim the row so two workers never send the same message
+  const claimed = await db.emailLog.updateMany({
+    where: { id, status: "QUEUED" },
+    data: { status: "SENDING", attempts: { increment: 1 } },
+  });
+  if (!claimed.count) return;
+  const m = await db.emailLog.findUniqueOrThrow({ where: { id } });
+  const r = m.channel === "sms" ? await sendSms(m.to, m.body) : await sendMail(m.to, m.subject, m.html, m.body);
+  if (r.ok) {
+    await db.emailLog.update({ where: { id }, data: { status: "SENT", sentAt: new Date(), error: null, providerId: r.id ?? null } });
+    return;
+  }
+  const again = r.retry && m.attempts < MAX_ATTEMPTS;
+  await db.emailLog.update({ where: { id }, data: { status: again ? "QUEUED" : "FAILED", error: r.error } });
+  if (again) setTimeout(() => void deliverOne(id).catch(() => {}), 5_000 * m.attempts);
+}
+
+/** Admin: send anything still queued (e.g. after a restart) and retry failures */
+export async function retryOutbox(includeFailed: boolean) {
+  if (includeFailed) {
+    await db.emailLog.updateMany({ where: { status: "FAILED" }, data: { status: "QUEUED", attempts: 0, error: null } });
+  }
+  // rows stuck in SENDING for 10+ minutes (process died mid-send) are re-queued
+  await db.emailLog.updateMany({
+    where: { status: "SENDING", createdAt: { lt: new Date(Date.now() - 10 * 60_000) } },
+    data: { status: "QUEUED" },
+  });
+  const queued = await db.emailLog.findMany({
+    where: {
+      status: "QUEUED",
+      OR: [...(mailEnabled() ? [{ channel: "email" }] : []), ...(smsEnabled() ? [{ channel: "sms" }] : [])],
+    },
+    select: { id: true },
+    take: 100,
+    orderBy: { createdAt: "asc" },
+  });
+  await deliver(queued.map((q) => q.id));
+  return queued.length;
+}
+
+export { esc, mailEnabled, smsEnabled };

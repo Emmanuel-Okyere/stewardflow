@@ -1,0 +1,49 @@
+{
+  "name": "stewardflow",
+  "version": "0.1.0",
+  "private": true,
+  "description": "StewardFlow \u2013 church requisitions, income and approval workflows",
+  "scripts": {
+    "dev": "node --env-file-if-exists=.env scripts/prisma.mjs generate && next dev --turbopack -p 3100",
+    "build": "node --env-file-if-exists=.env scripts/prisma.mjs generate && next build",
+    "start": "next start -p 3100",
+    "lint": "next lint",
+    "db:push": "node --env-file-if-exists=.env scripts/prisma.mjs db push",
+    "db:seed": "node --env-file-if-exists=.env scripts/prisma.mjs generate && tsx --env-file-if-exists=.env --conditions=react-server prisma/seed.ts",
+    "setup": "node --env-file-if-exists=.env scripts/prisma.mjs db push && tsx --env-file-if-exists=.env --conditions=react-server prisma/seed.ts",
+    "db:upgrade-forms": "node --env-file-if-exists=.env scripts/prisma.mjs db push && tsx --env-file-if-exists=.env --conditions=react-server prisma/upgrade-forms.ts",
+    "db:upgrade-planning": "node --env-file-if-exists=.env scripts/prisma.mjs db push && tsx --env-file-if-exists=.env --conditions=react-server prisma/upgrade-planning.ts",
+    "vercel-build": "node scripts/prisma.mjs generate && node scripts/prisma.mjs migrate deploy && next build",
+    "db:migrate": "node --env-file-if-exists=.env scripts/prisma.mjs migrate dev",
+    "db:deploy": "node --env-file-if-exists=.env scripts/prisma.mjs migrate deploy",
+    "db:officers": "node --env-file-if-exists=.env scripts/prisma.mjs generate && tsx --env-file-if-exists=.env --conditions=react-server prisma/officers-run.ts"
+  },
+  "dependencies": {
+    "@azure/storage-blob": "^12.26.0",
+    "@prisma/client": "^6.10.0",
+    "@vercel/blob": "^2.9.0",
+    "bcryptjs": "^2.4.3",
+    "jose": "^5.9.6",
+    "libphonenumber-js": "^1.13.17",
+    "lucide-react": "^0.468.0",
+    "next": "^15.3.0",
+    "nodemailer": "^6.9.16",
+    "react": "^19.1.0",
+    "react-dom": "^19.1.0",
+    "server-only": "^0.0.1",
+    "signature_pad": "^5.0.4",
+    "zod": "^3.24.1"
+  },
+  "devDependencies": {
+    "@tailwindcss/postcss": "^4.1.0",
+    "@types/bcryptjs": "^2.4.6",
+    "@types/node": "^22.10.0",
+    "@types/nodemailer": "^6.4.17",
+    "@types/react": "^19.1.0",
+    "@types/react-dom": "^19.1.0",
+    "prisma": "^6.10.0",
+    "tailwindcss": "^4.1.0",
+    "tsx": "^4.19.2",
+    "typescript": "^5.7.2"
+  }
+}

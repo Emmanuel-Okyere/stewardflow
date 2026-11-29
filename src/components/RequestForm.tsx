@@ -1,0 +1,234 @@
+"use client";
+import { useActionState, useMemo, useState } from "react";
+import { Plus, Trash2, Paperclip, Send, Save, Info } from "lucide-react";
+import { saveRequest } from "@/app/(app)/requests/actions";
+import { Flash, TypeIcon } from "./ui";
+import { SubmitButton } from "./SubmitButton";
+import { DOC_INFO, documentsFor } from "@/lib/documents";
+import { shrinkImage } from "@/lib/shrink-image";
+
+import { SearchSelect } from "@/components/SearchSelect";
+type Item = { description: string; quantity: string; unitPrice: string };
+type TypeInfo = {
+  id: string; name: string; icon: string; color: string; description: string | null; category: string;
+  hasAmount: boolean; hasLineItems: boolean; requirePayee: boolean; requireAttachment: boolean;
+  steps: { name: string; who: string; minAmount: number | null }[];
+};
+
+export function RequestForm({
+  type, departments, currency, initial, existingAttachments = 0, thresholds, maxFileMb = 8, maxTotalMb = 12,
+}: {
+  maxFileMb?: number;
+  maxTotalMb?: number;
+  thresholds: { voucherLimit: number; sdaThreshold: number };
+  type: TypeInfo;
+  departments: { id: string; name: string }[];
+  currency: string;
+  existingAttachments?: number;
+  initial?: {
+    id: string; title: string; description: string | null; departmentId: string; payee: string | null;
+    neededBy: string | null; amount: number; items: Item[]; expenseNature?: string | null;
+  };
+}) {
+  const [state, action] = useActionState(saveRequest, null);
+  const [items, setItems] = useState<Item[]>(initial?.items.length ? initial.items : [{ description: "", quantity: "1", unitPrice: "" }]);
+  const [amount, setAmount] = useState(String(initial?.amount || ""));
+  const [files, setFiles] = useState<{ name: string; size: number; tooBig: boolean }[]>([]);
+  const [shrinking, setShrinking] = useState(false);
+
+  /** Shrink photos before upload, then put the smaller files back into the input */
+  async function pickFiles(input: HTMLInputElement) {
+    const picked = [...(input.files ?? [])];
+    if (!picked.length) return setFiles([]);
+    setShrinking(true);
+    const ready = await Promise.all(picked.map((f) => shrinkImage(f)));
+    const dt = new DataTransfer();
+    ready.forEach((f) => dt.items.add(f));
+    input.files = dt.files;
+    setFiles(ready.map((f) => ({ name: f.name, size: f.size, tooBig: f.size > maxFileMb * 1024 * 1024 })));
+    setShrinking(false);
+  }
+
+  const total = useMemo(
+    () => (type.hasLineItems ? items.reduce((s, i) => s + (Number(i.quantity) || 0) * (Number(i.unitPrice) || 0), 0) : Number(amount) || 0),
+    [items, amount, type.hasLineItems],
+  );
+  const fmt = (n: number) => new Intl.NumberFormat("en-GH", { style: "currency", currency }).format(n);
+  const update = (i: number, k: keyof Item, v: string) => setItems((xs) => xs.map((x, j) => (j === i ? { ...x, [k]: v } : x)));
+  const income = type.category === "INCOME";
+  const expense = type.category === "EXPENSE";
+  const forms = documentsFor(type.category, total, thresholds);
+
+  return (
+    <form action={action} className="grid gap-6 xl:grid-cols-[1fr_320px]">
+      <div className="space-y-6">
+        <Flash error={state?.error} />
+        <input type="hidden" name="typeId" value={type.id} />
+        {initial && <input type="hidden" name="id" value={initial.id} />}
+        <input type="hidden" name="items" value={JSON.stringify(items)} />
+
+        <section className="card space-y-4 p-5">
+          <div className="grid gap-4 sm:grid-cols-[1fr_220px]">
+            <div>
+              <label className="label">Title</label>
+              <input name="title" required defaultValue={initial?.title} className="input" placeholder={income ? "e.g. Youth Day harvest proceeds" : "e.g. Sound equipment for youth programme"} />
+            </div>
+            <div>
+              <label className="label">Department</label>
+              <SearchSelect name="departmentId" required defaultValue={initial?.departmentId ?? departments[0]?.id} className="input">
+                {departments.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
+              </SearchSelect>
+            </div>
+          </div>
+          <div>
+            <label className="label">{expense ? "Special instruction" : "Details"}</label>
+            <textarea name="description" rows={4} defaultValue={initial?.description ?? ""} className="input" placeholder="What is this for?" />
+          </div>
+          <div className="grid gap-4 sm:grid-cols-2">
+            {(type.hasAmount || type.requirePayee) && (
+              <div>
+                <label className="label">{income ? "Received from / source" : "Payee"}{type.requirePayee ? " *" : ""}</label>
+                <input name="payee" defaultValue={initial?.payee ?? ""} className="input" placeholder={income ? "e.g. Harvest sales, Members' pledges" : "Who should be paid?"} />
+              </div>
+            )}
+            <div>
+              <label className="label">{income ? "Date received" : "Needed by"}</label>
+              <input name="neededBy" type="date" defaultValue={initial?.neededBy ?? ""} className="input" />
+            </div>
+          </div>
+          {expense && (
+            <fieldset>
+              <legend className="label">Status</legend>
+              <div className="flex gap-2">
+                {[["OFFICIAL", "Official"], ["PERSONAL", "Personal"]].map(([v, l]) => (
+                  <label key={v} className="flex flex-1 cursor-pointer items-center gap-2 rounded-xl border border-line px-3 py-2.5 text-sm font-medium has-[:checked]:border-brand-500 has-[:checked]:bg-brand-50">
+                    <input type="radio" name="expenseNature" value={v} defaultChecked={(initial?.expenseNature ?? "OFFICIAL") === v} className="accent-brand-600" />
+                    {l}
+                  </label>
+                ))}
+              </div>
+            </fieldset>
+          )}
+        </section>
+
+        {type.hasLineItems ? (
+          <section className="card overflow-hidden">
+            <div className="flex items-center justify-between border-b border-line px-5 py-3.5">
+              <h2 className="font-bold">{income ? "Income breakdown" : "Items"}</h2>
+              <button type="button" className="btn-ghost !py-1.5" onClick={() => setItems((x) => [...x, { description: "", quantity: "1", unitPrice: "" }])}>
+                <Plus size={16} /> Add line
+              </button>
+            </div>
+            <div className="divide-y divide-line">
+              <div className="hidden grid-cols-[1fr_90px_130px_120px_40px] gap-2 px-5 py-2 text-[11px] font-bold uppercase tracking-wider text-muted sm:grid">
+                <span>Description</span><span>Qty</span><span>Unit price</span><span className="text-right">Total</span><span />
+              </div>
+              {items.map((it, i) => (
+                <div key={i} className="grid grid-cols-[1fr_1fr_40px] gap-2 px-4 py-3 sm:grid-cols-[1fr_90px_130px_120px_40px] sm:px-5">
+                  <input className="input col-span-3 sm:col-span-1" placeholder="Description" value={it.description} onChange={(e) => update(i, "description", e.target.value)} />
+                  <input className="input" inputMode="decimal" placeholder="Qty" value={it.quantity} onChange={(e) => update(i, "quantity", e.target.value)} />
+                  <input className="input" inputMode="decimal" placeholder="Unit price" value={it.unitPrice} onChange={(e) => update(i, "unitPrice", e.target.value)} />
+                  <span className="hidden self-center text-right text-sm font-bold tabular-nums sm:block">
+                    {fmt((Number(it.quantity) || 0) * (Number(it.unitPrice) || 0))}
+                  </span>
+                  <button type="button" aria-label="Remove line" className="grid place-items-center rounded-lg text-muted hover:bg-rose-50 hover:text-rose-600" onClick={() => setItems((x) => (x.length > 1 ? x.filter((_, j) => j !== i) : x))}>
+                    <Trash2 size={16} />
+                  </button>
+                </div>
+              ))}
+            </div>
+            <div className="flex items-center justify-between bg-brand-50/60 px-5 py-3.5">
+              <span className="text-sm font-semibold text-muted">Total</span>
+              <span className="text-lg font-extrabold tabular-nums">{fmt(total)}</span>
+            </div>
+          </section>
+        ) : type.hasAmount ? (
+          <section className="card p-5">
+            <label className="label">Amount ({currency})</label>
+            <input name="amount" inputMode="decimal" className="input text-lg font-bold" value={amount} onChange={(e) => setAmount(e.target.value)} />
+          </section>
+        ) : null}
+
+        <section className="card p-5">
+          <label className="label">Supporting documents{type.requireAttachment ? " *" : ""}</label>
+          <label className="flex cursor-pointer flex-col items-center justify-center gap-2 rounded-2xl border-2 border-dashed border-brand-200 bg-brand-50/30 px-4 py-8 text-center hover:bg-brand-50">
+            <Paperclip className="text-brand-500" />
+            <span className="text-sm font-semibold">Attach receipts, quotes or photos</span>
+            <span className="text-xs text-muted">Photos are shrunk automatically · up to {maxFileMb} MB each, {maxTotalMb} MB at a time</span>
+            <input name="files" type="file" multiple className="hidden" accept="image/*,.pdf,.doc,.docx,.xls,.xlsx,.csv" onChange={(e) => pickFiles(e.currentTarget)} />
+          </label>
+          {shrinking && <p className="mt-2 text-sm text-muted">Preparing photos…</p>}
+          {!shrinking && files.reduce((s, f) => s + f.size, 0) > maxTotalMb * 1024 * 1024 && (
+            <p className="mt-2 text-sm font-medium text-rose-600">
+              These files add up to more than {maxTotalMb} MB. Attach some now and the rest after saving.
+            </p>
+          )}
+          {!shrinking && files.length > 0 && (
+            <ul className="mt-2 space-y-1 text-sm">
+              {files.map((f) => (
+                <li key={f.name} className={f.tooBig ? "font-medium text-rose-600" : "text-muted"}>
+                  {f.name} · {f.size < 1024 * 1024 ? `${Math.max(1, Math.round(f.size / 1024))} KB` : `${(f.size / 1024 / 1024).toFixed(1)} MB`}
+                  {f.tooBig && ` – too large (max ${maxFileMb} MB)`}
+                </li>
+              ))}
+            </ul>
+          )}
+          {existingAttachments > 0 && <p className="mt-2 text-xs text-muted">{existingAttachments === 1 ? "1 file" : `${existingAttachments} files`} already attached</p>}
+        </section>
+      </div>
+
+      <aside className="space-y-4 xl:sticky xl:top-6 xl:self-start">
+        <div className="card p-5">
+          <div className="flex items-center gap-3">
+            <TypeIcon name={type.icon} color={type.color} />
+            <div>
+              <p className="font-bold">{type.name}</p>
+              <p className="text-xs text-muted">{type.description}</p>
+            </div>
+          </div>
+          {type.hasAmount && (
+            <div className="mt-5 rounded-xl bg-brand-50/60 p-4">
+              <p className="text-xs font-semibold uppercase tracking-wider text-muted">Total</p>
+              <p className="text-2xl font-extrabold tabular-nums">{fmt(total)}</p>
+            </div>
+          )}
+          {forms.length > 0 && (
+            <div className="mt-3 rounded-xl border border-line p-3">
+              <p className="text-xs font-bold uppercase tracking-wider text-muted">Forms</p>
+              <p className="mt-1 text-sm font-semibold">{forms.map((f) => DOC_INFO[f].title).join(" + ")}</p>
+            </div>
+          )}
+          <p className="mb-2 mt-5 text-xs font-bold uppercase tracking-wider text-muted">Approval route</p>
+          <ol className="space-y-2.5">
+            {type.steps.map((s, i) => {
+              const skipped = s.minAmount != null && total < s.minAmount;
+              return (
+                <li key={i} className={`flex gap-2.5 text-sm ${skipped ? "opacity-40" : ""}`}>
+                  <span className="brand-gradient grid h-5 w-5 shrink-0 place-items-center rounded-full text-[10px] font-bold text-white">{i + 1}</span>
+                  <span>
+                    <span className="font-semibold">{s.name}</span>
+                    <span className="block text-xs text-muted">
+                      {s.who}
+                      {s.minAmount != null && ` · from ${fmt(s.minAmount)}`}
+                    </span>
+                  </span>
+                </li>
+              );
+            })}
+          </ol>
+          <p className="mt-4 flex gap-2 rounded-lg bg-sky-50 p-2.5 text-xs text-sky-800">
+            <Info size={14} className="mt-0.5 shrink-0" /> Your signature is added when you submit.
+          </p>
+        </div>
+        <div className="flex flex-col gap-2">
+          <SubmitButton name="intent" value="submit" className="btn-primary w-full !py-3">
+            <Send size={16} /> {initial ? "Save & resubmit" : "Submit for approval"}
+          </SubmitButton>
+          <SubmitButton name="intent" value="draft" className="btn-secondary w-full">
+            <Save size={16} /> Save as draft
+          </SubmitButton>
+        </div>
+      </aside>
+    </form>
+  );
+}

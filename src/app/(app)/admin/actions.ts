@@ -1,0 +1,411 @@
+"use server";
+import crypto from "crypto";
+import { revalidatePath } from "next/cache";
+import { redirect } from "next/navigation";
+import { db } from "@/lib/db";
+import { requireAdmin } from "@/lib/auth";
+import { appUrl, button, esc } from "@/lib/mail";
+import { notify, retryOutbox } from "@/lib/notify";
+import { toE164 } from "@/lib/phone";
+import { decodeDataUrl, newKey, putFile } from "@/lib/storage";
+import { APPROVER_KINDS, plural, POSITIONS } from "@/lib/format";
+import { getOrg } from "@/lib/org";
+import { revokeAllForUser } from "@/lib/tokens";
+
+type R = { error?: string; ok?: string } | null;
+const s = (fd: FormData, k: string) => String(fd.get(k) ?? "").trim();
+const done = (p = "/admin") => revalidatePath(p, "layout");
+
+/* ----------------------------- Members ----------------------------- */
+
+async function sendInvite(userId: string) {
+  const token = crypto.randomBytes(24).toString("base64url");
+  const u = await db.user.update({
+    where: { id: userId },
+    data: { inviteToken: token, inviteExpires: new Date(Date.now() + 14 * 86400_000) },
+  });
+  const org = await getOrg();
+  const link = appUrl(`/onboard/${token}`);
+  await notify([
+    {
+      userId: u.id,
+      kind: "invite",
+      subject: `You're invited to ${org?.name ?? "StewardFlow"}`,
+      sms: `Hello ${u.name.split(" ")[0]}, you've been added to StewardFlow. Set your password and signature here (valid 14 days): ${link}`,
+      html: `<p>Hello ${esc(u.name)},</p>
+<p>You have been added to <b>${esc(org?.name ?? "your church")}</b> on StewardFlow, where we raise and approve requisitions, income records and other requests.</p>
+<p>Set your password and add your signature to get started. The link is valid for 14 days.</p>
+<p style="margin-top:24px">${button(link, "Set up my account")}</p>`,
+    },
+  ]);
+  return token;
+}
+
+export async function createMember(_: R, fd: FormData): Promise<R> {
+  await requireAdmin();
+  const email = s(fd, "email").toLowerCase();
+  if (!s(fd, "name") || !/^\S+@\S+\.\S+$/.test(email)) return { error: "Enter a name and a valid email" };
+  if (await db.user.findUnique({ where: { email } })) return { error: "That email is already in use" };
+  const org = await getOrg();
+  const phone = toE164(s(fd, "phone"), org?.phoneCountry);
+  if (s(fd, "phone") && !phone) return { error: "That phone number doesn't look valid" };
+  const roleIds = fd.getAll("roles").map(String);
+  const departmentId = s(fd, "departmentId");
+  const position = s(fd, "position") || "MEMBER";
+  const user = await db.user.create({
+    data: {
+      name: s(fd, "name"),
+      email,
+      phone,
+      title: s(fd, "title") || null,
+      reportsToId: s(fd, "reportsToId") || null,
+      roles: { create: roleIds.map((roleId) => ({ roleId })) },
+      memberships: departmentId ? { create: { departmentId, position } } : undefined,
+    },
+  });
+  if (fd.get("invite") === "on") await sendInvite(user.id);
+  done();
+  redirect(`/admin/members/${user.id}?created=1`);
+}
+
+export async function updateMember(_: R, fd: FormData): Promise<R> {
+  const admin = await requireAdmin();
+  const id = s(fd, "id");
+  const email = s(fd, "email").toLowerCase();
+  const clash = await db.user.findFirst({ where: { email, id: { not: id } } });
+  if (clash) return { error: "That email is already in use" };
+  const reportsToId = s(fd, "reportsToId") || null;
+  if (reportsToId === id) return { error: "A member can't report to themselves" };
+  const roleIds = fd.getAll("roles").map(String);
+  const isActive = fd.get("isActive") === "on";
+  if (id === admin.id && !isActive) return { error: "You can't deactivate your own account" };
+  const phone = toE164(s(fd, "phone"), (await getOrg())?.phoneCountry);
+  if (s(fd, "phone") && !phone) return { error: "That phone number doesn't look valid" };
+
+  const adminRoles = await db.role.findMany({ where: { isAdmin: true }, select: { id: true } });
+  if (id === admin.id && !roleIds.some((r) => adminRoles.some((a) => a.id === r)))
+    return { error: "You can't remove your own administrator role" };
+
+  await db.$transaction([
+    db.user.update({
+      where: { id },
+      data: { name: s(fd, "name"), email, phone, title: s(fd, "title") || null, reportsToId, isActive },
+    }),
+    db.userRole.deleteMany({ where: { userId: id } }),
+    db.userRole.createMany({ data: roleIds.map((roleId) => ({ userId: id, roleId })) }),
+  ]);
+  if (!isActive) await revokeAllForUser(id, "account deactivated");
+  done();
+  return { ok: isActive ? "Saved" : "Saved and signed out" };
+}
+
+export async function resendInvite(fd: FormData) {
+  await requireAdmin();
+  await sendInvite(s(fd, "id"));
+  done();
+}
+
+export async function captureSignatureFor(_: R, fd: FormData): Promise<R> {
+  await requireAdmin();
+  const id = s(fd, "userId");
+  const sig = s(fd, "signature");
+  if (!sig) return { error: "Capture a signature first" };
+  const img = decodeDataUrl(sig);
+  const key = await putFile(newKey(`signatures/${id}`, `sig${img.ext}`), img.data, img.contentType);
+  await db.user.update({ where: { id }, data: { signatureKey: key, signatureAt: new Date() } });
+  done();
+  return { ok: "Signature saved for this member" };
+}
+
+/* --------------------------- Memberships --------------------------- */
+
+export async function addMembership(fd: FormData) {
+  await requireAdmin();
+  const userId = s(fd, "userId");
+  const departmentId = s(fd, "departmentId");
+  const position = POSITIONS.includes(s(fd, "position") as never) ? s(fd, "position") : "MEMBER";
+  if (!userId || !departmentId) return;
+  const existing = await db.membership.findFirst({ where: { userId, departmentId, isActive: true } });
+  if (existing) await db.membership.update({ where: { id: existing.id }, data: { position } });
+  else await db.membership.create({ data: { userId, departmentId, position } });
+  done();
+}
+
+export async function endMembership(fd: FormData) {
+  await requireAdmin();
+  await db.membership.update({ where: { id: s(fd, "id") }, data: { isActive: false, endDate: new Date() } });
+  done();
+}
+
+export async function moveMembership(fd: FormData) {
+  await requireAdmin();
+  const m = await db.membership.findUniqueOrThrow({ where: { id: s(fd, "id") } });
+  const to = s(fd, "toDepartmentId");
+  if (!to || to === m.departmentId) return;
+  await db.$transaction([
+    db.membership.update({ where: { id: m.id }, data: { isActive: false, endDate: new Date() } }),
+    db.membership.create({ data: { userId: m.userId, departmentId: to, position: s(fd, "position") || m.position } }),
+  ]);
+  done();
+}
+
+/** Church-year rotation: apply keep / end / move decisions for many memberships at once */
+export async function applyChurchYear(_: R, fd: FormData): Promise<R> {
+  await requireAdmin();
+  const memberships = await db.membership.findMany({ where: { isActive: true } });
+  let ended = 0, moved = 0, changed = 0, added = 0;
+  const now = new Date();
+  await db.$transaction(async (tx) => {
+    for (const m of memberships) {
+      const act = s(fd, `act_${m.id}`);
+      const pos = s(fd, `pos_${m.id}`) || m.position;
+      if (act === "end") {
+        await tx.membership.update({ where: { id: m.id }, data: { isActive: false, endDate: now } });
+        ended++;
+      } else if (act.startsWith("move:")) {
+        const to = act.slice(5);
+        await tx.membership.update({ where: { id: m.id }, data: { isActive: false, endDate: now } });
+        await tx.membership.create({ data: { userId: m.userId, departmentId: to, position: pos } });
+        moved++;
+      } else if (pos !== m.position) {
+        // close the old term and open a new one so the history shows the change of office
+        await tx.membership.update({ where: { id: m.id }, data: { isActive: false, endDate: now } });
+        await tx.membership.create({ data: { userId: m.userId, departmentId: m.departmentId, position: pos } });
+        changed++;
+      }
+    }
+    // New people added (or replacing someone whose term ended)
+    for (const [key, val] of fd.entries()) {
+      const m = /^add_(.+)_(n\d+)_user$/.exec(key);
+      const userId = String(val);
+      if (!m || !userId) continue;
+      const departmentId = m[1]!;
+      const position = POSITIONS.includes(s(fd, `add_${departmentId}_${m[2]}_pos`) as never) ? s(fd, `add_${departmentId}_${m[2]}_pos`) : "MEMBER";
+      const existing = await tx.membership.findFirst({ where: { userId, departmentId, isActive: true } });
+      if (existing) {
+        if (existing.position !== position) await tx.membership.update({ where: { id: existing.id }, data: { position } });
+      } else {
+        await tx.membership.create({ data: { userId, departmentId, position } });
+      }
+      added++;
+    }
+    const depts = await tx.department.findMany();
+    for (const d of depts) {
+      if (!fd.has(`elder_${d.id}`)) continue;
+      const elder = s(fd, `elder_${d.id}`) || null;
+      if (elder !== d.elderInChargeId) await tx.department.update({ where: { id: d.id }, data: { elderInChargeId: elder } });
+    }
+  });
+  done();
+  return { ok: `Church year applied: ${added} added, ${moved} moved, ${ended} ended, ${plural(changed, "change", "changes")} of office.` };
+}
+
+/* --------------------------- Departments --------------------------- */
+
+export async function saveDepartment(_: R, fd: FormData): Promise<R> {
+  await requireAdmin();
+  const id = s(fd, "id");
+  const data = {
+    name: s(fd, "name"),
+    code: s(fd, "code").toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 8),
+    description: s(fd, "description") || null,
+    color: s(fd, "color") || "#3d5a80",
+    elderInChargeId: s(fd, "elderInChargeId") || null,
+    isActive: id ? fd.get("isActive") === "on" : true,
+  };
+  if (!data.name || !data.code) return { error: "Name and code are required" };
+  const clash = await db.department.findFirst({ where: { OR: [{ name: data.name }, { code: data.code }], id: id ? { not: id } : undefined } });
+  if (clash) return { error: "A department with that name or code already exists" };
+  if (id) await db.department.update({ where: { id }, data });
+  else {
+    const d = await db.department.create({ data });
+    done();
+    redirect(`/admin/departments/${d.id}`);
+  }
+  done();
+  return { ok: "Department saved" };
+}
+
+/* ------------------------------ Roles ------------------------------ */
+
+export async function saveRole(_: R, fd: FormData): Promise<R> {
+  await requireAdmin();
+  const id = s(fd, "id");
+  const name = s(fd, "name");
+  if (!name) return { error: "Name is required" };
+  const data = {
+    name,
+    description: s(fd, "description") || null,
+    oversight: fd.get("oversight") === "on",
+    isAdmin: fd.get("isAdmin") === "on",
+    reportsAccess: fd.get("reportsAccess") === "on",
+  };
+  if (id) {
+    const role = await db.role.findUniqueOrThrow({ where: { id } });
+    await db.role.update({ where: { id }, data: role.system ? { ...data, isAdmin: true, oversight: true, reportsAccess: true } : data });
+  } else {
+    const key = name.toUpperCase().replace(/[^A-Z0-9]+/g, "_").replace(/^_|_$/g, "").slice(0, 30);
+    if (await db.role.findUnique({ where: { key } })) return { error: "A role with a similar name exists" };
+    await db.role.create({ data: { ...data, key } });
+  }
+  done();
+  return { ok: "Role saved" };
+}
+
+export async function deleteRole(fd: FormData) {
+  await requireAdmin();
+  const role = await db.role.findUnique({ where: { id: s(fd, "id") } });
+  if (!role || role.system) return;
+  await db.role.delete({ where: { id: role.id } });
+  done();
+}
+
+/* ---------------------------- Workflows ---------------------------- */
+
+export async function saveRequestType(_: R, fd: FormData): Promise<R> {
+  await requireAdmin();
+  const id = s(fd, "id");
+  const data = {
+    name: s(fd, "name"),
+    prefix: s(fd, "prefix").toUpperCase().replace(/[^A-Z]/g, "").slice(0, 5),
+    description: s(fd, "description") || null,
+    category: ["EXPENSE", "INCOME", "GENERAL"].includes(s(fd, "category")) ? s(fd, "category") : "GENERAL",
+    icon: s(fd, "icon") || "FileText",
+    color: s(fd, "color") || "#3d5a80",
+    hasAmount: fd.get("hasAmount") === "on",
+    hasLineItems: fd.get("hasLineItems") === "on" && fd.get("hasAmount") === "on",
+    requirePayee: fd.get("requirePayee") === "on",
+    requireAttachment: fd.get("requireAttachment") === "on",
+    notifyElderOnComplete: fd.get("notifyElderOnComplete") === "on",
+    isActive: id ? fd.get("isActive") === "on" : true,
+  };
+  if (!data.name || data.prefix.length < 2) return { error: "Name and a 2–5 letter prefix are required" };
+  const clash = await db.requestType.findFirst({ where: { prefix: data.prefix, id: id ? { not: id } : undefined } });
+  if (clash) return { error: `Prefix ${data.prefix} is already used by ${clash.name}` };
+  const creators = fd.getAll("creators").map(String);
+  if (id) {
+    await db.$transaction([
+      db.requestType.update({ where: { id }, data }),
+      db.requestTypeCreator.deleteMany({ where: { requestTypeId: id } }),
+      db.requestTypeCreator.createMany({ data: creators.map((roleId) => ({ requestTypeId: id, roleId })) }),
+    ]);
+  } else {
+    const key = data.name.toUpperCase().replace(/[^A-Z0-9]+/g, "_").slice(0, 24) + "_" + crypto.randomBytes(2).toString("hex").toUpperCase();
+    const t = await db.requestType.create({
+      data: {
+        ...data,
+        key,
+        sortOrder: await db.requestType.count(),
+        creators: { create: creators.map((roleId) => ({ roleId })) },
+        steps: { create: { order: 1, name: "Elder in Charge review", approverKind: "LINE_MANAGER" } },
+      },
+    });
+    done();
+    redirect(`/admin/workflows/${t.id}`);
+  }
+  done();
+  return { ok: "Saved" };
+}
+
+export async function saveStep(_: R, fd: FormData): Promise<R> {
+  await requireAdmin();
+  const id = s(fd, "id");
+  const requestTypeId = s(fd, "requestTypeId");
+  const approverKind = s(fd, "approverKind");
+  if (!APPROVER_KINDS.includes(approverKind as never)) return { error: "Choose who approves" };
+  const roles = fd.getAll("approverRoles").map(String).filter(Boolean);
+  if (approverKind === "ROLES" && !roles.length) return { error: "Pick at least one role" };
+  if (approverKind === "USER" && !s(fd, "approverUserId")) return { error: "Pick a person" };
+  const min = s(fd, "minAmount");
+  const data = {
+    name: s(fd, "name") || "Approval",
+    approverKind,
+    approverRoles: approverKind === "ROLES" ? roles.join(",") : null,
+    approverUserId: approverKind === "USER" ? s(fd, "approverUserId") : null,
+    actionLabel: s(fd, "actionLabel") || "Approve",
+    minAmount: min ? Number(min) : null,
+    signsAs: ["ELDER", "PASTOR", "TREASURER"].includes(s(fd, "signsAs")) ? s(fd, "signsAs") : null,
+    capturesSettlement: fd.get("capturesSettlement") === "on",
+  };
+  if (id) await db.workflowStep.update({ where: { id }, data });
+  else {
+    const max = await db.workflowStep.aggregate({ where: { requestTypeId }, _max: { order: true } });
+    await db.workflowStep.create({ data: { ...data, requestTypeId, order: (max._max.order ?? 0) + 1 } });
+  }
+  done();
+  return { ok: "Step saved" };
+}
+
+export async function deleteStep(fd: FormData) {
+  await requireAdmin();
+  const step = await db.workflowStep.delete({ where: { id: s(fd, "id") } });
+  await renumber(step.requestTypeId);
+  done();
+}
+
+export async function moveStep(fd: FormData) {
+  await requireAdmin();
+  const step = await db.workflowStep.findUniqueOrThrow({ where: { id: s(fd, "id") } });
+  const dir = s(fd, "dir") === "up" ? -1 : 1;
+  const other = await db.workflowStep.findFirst({ where: { requestTypeId: step.requestTypeId, order: step.order + dir } });
+  if (!other) return;
+  await db.$transaction([
+    db.workflowStep.update({ where: { id: step.id }, data: { order: -1 } }),
+    db.workflowStep.update({ where: { id: other.id }, data: { order: step.order } }),
+    db.workflowStep.update({ where: { id: step.id }, data: { order: other.order } }),
+  ]);
+  done();
+}
+
+async function renumber(requestTypeId: string) {
+  const steps = await db.workflowStep.findMany({ where: { requestTypeId }, orderBy: { order: "asc" } });
+  for (const [i, st] of steps.entries()) if (st.order !== i + 1) await db.workflowStep.update({ where: { id: st.id }, data: { order: i + 1 } });
+}
+
+/* ----------------------------- Settings ---------------------------- */
+
+export async function saveSettings(_: R, fd: FormData): Promise<R> {
+  await requireAdmin();
+  const voucherLimit = Number(s(fd, "voucherLimit") || 100);
+  const sdaThreshold = Number(s(fd, "sdaThreshold") || 5000);
+  if (!(voucherLimit > 0) || !(sdaThreshold > voucherLimit)) return { error: "The SDA threshold must be higher than the voucher limit" };
+  const before = await getOrg();
+  const logo = fd.get("logo");
+  let logoKey: string | undefined;
+  if (logo instanceof File && logo.size > 0) {
+    if (!/^image\/(png|jpe?g|webp|svg\+xml)$/.test(logo.type) || logo.size > 2 * 1024 * 1024) return { error: "Logo must be a PNG, JPG, WEBP or SVG under 2 MB" };
+    logoKey = await putFile(newKey("branding", logo.name), Buffer.from(await logo.arrayBuffer()), logo.type);
+  }
+  await db.organization.update({
+    where: { id: "org" },
+    data: {
+      name: s(fd, "name"),
+      shortName: s(fd, "shortName") || null,
+      tagline: s(fd, "tagline") || null,
+      address: s(fd, "address") || null,
+      phone: s(fd, "phone") || null,
+      email: s(fd, "email") || null,
+      currency: s(fd, "currency") || "GHS",
+      lineManagerLabel: s(fd, "lineManagerLabel") || "Elder in Charge",
+      phoneCountry: /^[A-Z]{2}$/.test(s(fd, "phoneCountry")) ? s(fd, "phoneCountry") : "GH",
+      letterhead: s(fd, "letterhead") || null,
+      voucherLimit,
+      sdaThreshold,
+      ...(logoKey ? { logoKey } : {}),
+    },
+  });
+  // Keep the treasurer's payment step in line with the SDA threshold
+  if (before && before.sdaThreshold !== sdaThreshold) {
+    await db.workflowStep.updateMany({ where: { capturesSettlement: true, minAmount: before.sdaThreshold }, data: { minAmount: sdaThreshold } });
+  }
+  done("/");
+  return { ok: "Settings saved" };
+}
+
+/* ------------------------------ Outbox ----------------------------- */
+
+export async function retryMessages(fd: FormData) {
+  await requireAdmin();
+  await retryOutbox(fd.get("failed") === "1");
+  done();
+}

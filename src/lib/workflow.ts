@@ -1,0 +1,521 @@
+import "server-only";
+import type { Prisma, WorkflowStep } from "@prisma/client";
+import { db } from "./db";
+import { appUrl, button, esc } from "./mail";
+import { queueNotices, type Notice } from "./notify";
+import { money } from "./format";
+import { getOrg } from "./org";
+import { DOC_INFO, documentSet, PAYMENT_METHODS, RECEIPT_METHODS, slotOf, type Thresholds } from "./documents";
+
+type Tx = Prisma.TransactionClient;
+/** Room to wait for the single SQLite writer (background notifications) before giving up */
+const TX = { maxWait: 10_000, timeout: 20_000 };
+type Mail = Notice;
+
+/* ------------------------------------------------------------------ */
+/* Reference numbers                                                   */
+/* ------------------------------------------------------------------ */
+export async function nextRefNo(tx: Tx, prefix: string) {
+  const year = new Date().getFullYear();
+  const key = `${prefix}-${year}`;
+  const c = await tx.counter.upsert({
+    where: { key },
+    create: { key, value: 1 },
+    update: { value: { increment: 1 } },
+  });
+  return `${prefix}-${year}-${String(c.value).padStart(4, "0")}`;
+}
+
+/* ------------------------------------------------------------------ */
+/* Resolving who approves a step                                       */
+/* ------------------------------------------------------------------ */
+type ReqCtx = { id: string; requesterId: string; departmentId: string };
+
+export async function resolveCandidates(
+  tx: Tx,
+  step: Pick<WorkflowStep, "approverKind" | "approverRoles" | "approverUserId">,
+  req: ReqCtx,
+): Promise<string[]> {
+  const active = { isActive: true };
+  switch (step.approverKind) {
+    case "LINE_MANAGER": {
+      const requester = await tx.user.findUnique({ where: { id: req.requesterId }, select: { reportsTo: true } });
+      if (requester?.reportsTo?.isActive) return [requester.reportsTo.id];
+      // fall back to the department's Elder in Charge
+      const dept = await tx.department.findUnique({ where: { id: req.departmentId }, include: { elderInCharge: true } });
+      return dept?.elderInCharge?.isActive ? [dept.elderInCharge.id] : [];
+    }
+    case "DEPARTMENT_ELDER": {
+      const dept = await tx.department.findUnique({ where: { id: req.departmentId }, include: { elderInCharge: true } });
+      return dept?.elderInCharge?.isActive ? [dept.elderInCharge.id] : [];
+    }
+    case "DEPARTMENT_HEAD": {
+      const heads = await tx.membership.findMany({
+        where: { departmentId: req.departmentId, isActive: true, position: "HEAD", user: active },
+        select: { userId: true },
+      });
+      return heads.map((h) => h.userId);
+    }
+    case "ROLES": {
+      const keys = (step.approverRoles ?? "").split(",").map((s) => s.trim()).filter(Boolean);
+      if (!keys.length) return [];
+      const users = await tx.user.findMany({
+        where: { ...active, roles: { some: { role: { key: { in: keys } } } } },
+        select: { id: true },
+      });
+      return users.map((u) => u.id);
+    }
+    case "USER": {
+      if (!step.approverUserId) return [];
+      const u = await tx.user.findUnique({ where: { id: step.approverUserId } });
+      return u?.isActive ? [u.id] : [];
+    }
+    default:
+      return [];
+  }
+}
+
+export const approverKindLabel = (kind: string, lineManagerLabel = "Elder in Charge") =>
+  ({
+    LINE_MANAGER: `Requester's ${lineManagerLabel}`,
+    DEPARTMENT_ELDER: `Department's ${lineManagerLabel}`,
+    DEPARTMENT_HEAD: "Department head",
+    ROLES: "Anyone holding a role",
+    USER: "A specific person",
+  })[kind] ?? kind;
+
+/* ------------------------------------------------------------------ */
+/* Submit / resubmit                                                   */
+/* ------------------------------------------------------------------ */
+export async function submitRequest(requestId: string, userId: string) {
+  const mails: Mail[] = [];
+  await db.$transaction(async (tx) => {
+    const req = await tx.request.findUniqueOrThrow({
+      where: { id: requestId },
+      include: { type: { include: { steps: { orderBy: { order: "asc" } } } }, requester: true },
+    });
+    if (req.requesterId !== userId) throw new Error("Only the requester can submit this request");
+    if (!["DRAFT", "RETURNED"].includes(req.status)) throw new Error("This request has already been submitted");
+    if (!req.type.steps.length) throw new Error("This request type has no approval steps configured yet");
+
+    const resubmission = req.status === "RETURNED";
+    await tx.requestApproval.deleteMany({ where: { requestId } });
+
+    // Steps that don't apply to this amount (e.g. treasurer payment under GH₵5,000) are left out entirely
+    for (const s of req.type.steps.filter((s) => stepApplies(s, req.amount))) {
+      await tx.requestApproval.create({
+        data: {
+          requestId,
+          order: s.order,
+          name: s.name,
+          actionLabel: s.actionLabel,
+          signsAs: s.signsAs,
+          capturesSettlement: s.capturesSettlement,
+          status: "WAITING",
+        },
+      });
+    }
+
+    await tx.request.update({
+      where: { id: requestId },
+      data: {
+        status: "PENDING",
+        submittedAt: new Date(),
+        completedAt: null,
+        requesterSignatureKey: req.requester.signatureKey,
+        docNo: null,
+        certNo: null,
+        docKind: null,
+        settleMethod: null,
+        settleRef: null,
+        settleAmount: null,
+        settleDate: null,
+        settleParty: null,
+        settledById: null,
+        settledAt: null,
+      },
+    });
+    await tx.activity.create({
+      data: { requestId, userId, action: "SUBMITTED", note: resubmission ? "Resubmitted after changes" : null },
+    });
+    await activateNext(tx, requestId, mails);
+  }, TX);
+  flush(mails);
+}
+
+/* ------------------------------------------------------------------ */
+/* Moving the request along                                            */
+/* ------------------------------------------------------------------ */
+async function activateNext(tx: Tx, requestId: string, mails: Mail[]) {
+  const req = await tx.request.findUniqueOrThrow({
+    where: { id: requestId },
+    include: {
+      type: { include: { steps: true } },
+      requester: true,
+      department: true,
+      approvals: { orderBy: { order: "asc" } },
+    },
+  });
+
+  for (const appr of req.approvals) {
+    if (appr.status !== "WAITING") continue;
+    const step = req.type.steps.find((s) => s.order === appr.order);
+    let ids = step ? await resolveCandidates(tx, step, req) : [];
+    let note: string | null = null;
+
+    const wasOnlyRequester = ids.length > 0 && ids.every((id) => id === req.requesterId);
+    ids = ids.filter((id) => id !== req.requesterId); // nobody approves their own request
+
+    if (!ids.length && wasOnlyRequester) {
+      await tx.requestApproval.update({
+        where: { id: appr.id },
+        data: { status: "SKIPPED", note: "Requester holds this office – step skipped", actedAt: new Date() },
+      });
+      await tx.activity.create({ data: { requestId, action: "SKIPPED", note: `${appr.name}: requester holds this office` } });
+      continue;
+    }
+
+    if (!ids.length) {
+      // Nobody configured – escalate to administrators so the request never gets stuck
+      const admins = await tx.user.findMany({
+        where: { isActive: true, id: { not: req.requesterId }, roles: { some: { role: { isAdmin: true } } } },
+        select: { id: true },
+      });
+      ids = admins.map((a) => a.id);
+      note = "No approver configured for this step – escalated to administrators";
+      await tx.activity.create({ data: { requestId, action: "ESCALATED", note: `${appr.name}: ${note}` } });
+    }
+
+    await tx.requestApproval.update({
+      where: { id: appr.id },
+      data: {
+        status: "PENDING",
+        activatedAt: new Date(),
+        note,
+        candidates: { create: ids.map((userId) => ({ userId })) },
+      },
+    });
+    await tx.request.update({ where: { id: requestId }, data: { currentStep: appr.order } });
+
+    const people = await tx.user.findMany({ where: { id: { in: ids } }, select: { id: true, name: true } });
+    const link = appUrl(`/requests/${req.id}`);
+    for (const p of people) {
+      mails.push({
+        userId: p.id,
+        kind: "approval_needed",
+        requestId: req.id,
+        sms: `${req.refNo} "${short(req.title)}"${req.type.hasAmount ? ` (${money(req.amount, req.currency)})` : ""} from ${req.requester.name} is waiting for you (${appr.name}). Review: ${link}`,
+        subject: `Action needed: ${req.refNo} – ${req.title}`,
+        html: `<p>Hello ${esc(p.name)},</p>
+<p><b>${esc(req.requester.name)}</b> (${esc(req.department.name)}) has a <b>${esc(req.type.name)}</b> waiting for you at the
+<b>${esc(appr.name)}</b> step.</p>
+<table style="margin:16px 0;border-collapse:collapse">
+<tr><td style="padding:4px 12px 4px 0;color:#6b7280">Reference</td><td><b>${esc(req.refNo)}</b></td></tr>
+<tr><td style="padding:4px 12px 4px 0;color:#6b7280">Title</td><td>${esc(req.title)}</td></tr>
+${req.type.hasAmount ? `<tr><td style="padding:4px 12px 4px 0;color:#6b7280">Amount</td><td><b>${money(req.amount, req.currency)}</b></td></tr>` : ""}
+</table>
+<p>Please open and review the request before you ${esc(appr.actionLabel.toLowerCase())}.</p>
+<p style="margin-top:24px">${button(link, "Review request")}</p>
+<p style="font-size:13px;color:#6b7280">If you're not signed in, you'll be asked to sign in first and then taken straight to this request.</p>`,
+      });
+    }
+    return;
+  }
+
+  // No steps left – the request is complete
+  const org = await tx.organization.findUnique({ where: { id: "org" } });
+  const issued = req.type.category === "EXPENSE"
+    ? await issueDocNumbers(tx, req.amount, { voucherLimit: org?.voucherLimit ?? 100, sdaThreshold: org?.sdaThreshold ?? 5000 })
+    : { docKind: null, docNo: null, certNo: null, summary: "" };
+  await tx.request.update({
+    where: { id: requestId },
+    data: { status: "APPROVED", currentStep: null, completedAt: new Date(), docKind: issued.docKind, docNo: issued.docNo, certNo: issued.certNo },
+  });
+  await tx.activity.create({
+    data: {
+      requestId,
+      action: "COMPLETED",
+      note: issued.summary ? `All approvals completed · ${issued.summary} issued` : "All approvals completed",
+    },
+  });
+  const income = req.type.category === "INCOME";
+  const received = req.settleAmount ?? req.amount;
+  mails.push({
+    userId: req.requesterId,
+    kind: "request_approved",
+    requestId: req.id,
+    sms: income
+      ? `${money(received, req.currency)} for ${req.refNo} "${short(req.title)}" has been received by the treasury. ${appUrl(`/requests/${req.id}`)}`
+      : `Your ${req.type.name.toLowerCase()} ${req.refNo} "${short(req.title)}" is fully approved. ${appUrl(`/requests/${req.id}`)}`,
+    subject: income ? `Received: ${req.refNo} – ${req.title}` : `Approved: ${req.refNo} – ${req.title}`,
+    html: income
+      ? `<p>Hello ${esc(req.requester.name)},</p><p>The treasury has confirmed receipt of <b>${money(received, req.currency)}</b> for <b>${esc(req.refNo)}</b>.</p>
+<p style="margin-top:24px">${button(appUrl(`/requests/${req.id}`), "View record")}</p>`
+      : `<p>Hello ${esc(req.requester.name)},</p><p>Your ${esc(req.type.name.toLowerCase())}
+<b>${esc(req.refNo)}</b> has completed every approval step.</p>
+<p style="margin-top:24px">${button(appUrl(`/requests/${req.id}`), "View request")}</p>`,
+  });
+
+  // Keep the Elder in Charge informed (e.g. income they don't approve)
+  if (req.type.notifyElderOnComplete) {
+    const elderId = (req.requester.reportsToId && req.requester.reportsToId !== req.requesterId ? req.requester.reportsToId : null)
+      ?? (req.department.elderInChargeId !== req.requesterId ? req.department.elderInChargeId : null);
+    if (elderId) {
+      const diff = income && req.settleAmount != null && Math.abs(req.settleAmount - req.amount) >= 0.01;
+      mails.push({
+        userId: elderId,
+        kind: "income_received",
+        requestId: req.id,
+        sms: `${req.department.name}: ${money(received, req.currency)} received for ${req.refNo} "${short(req.title)}"${diff ? ` (declared ${money(req.amount, req.currency)})` : ""}. ${appUrl(`/requests/${req.id}`)}`,
+        subject: `${money(received, req.currency)} received – ${req.department.name}`,
+        html: `<p>For your information:</p>
+<p>The treasury has received <b>${money(received, req.currency)}</b> from <b>${esc(req.department.name)}</b>
+for <b>${esc(req.refNo)} – ${esc(req.title)}</b>, recorded by ${esc(req.requester.name)}.</p>
+${diff ? `<p style="color:#b45309">The amount declared was ${money(req.amount, req.currency)}; ${money(received, req.currency)} was actually received.</p>` : ""}
+<p style="margin-top:24px">${button(appUrl(`/requests/${req.id}`), "View record")}</p>`,
+      });
+    }
+  }
+}
+
+/** Numbers the forms an approved expense needs: PV-/SDA- voucher no. and HC- certificate no. */
+export async function issueDocNumbers(tx: Tx, amount: number, t: Thresholds) {
+  const kinds = documentSet(amount, t);
+  let docNo: string | null = null;
+  let certNo: string | null = null;
+  const parts: string[] = [];
+  for (const k of kinds) {
+    if (k === "REQ") continue;
+    const no = await nextRefNo(tx, DOC_INFO[k].prefix);
+    if (k === "HONOUR") certNo = no;
+    else docNo = no;
+    parts.push(`${DOC_INFO[k].title} ${no}`);
+  }
+  return { docKind: kinds.join(","), docNo, certNo, summary: parts.join(" and ") };
+}
+
+/* ------------------------------------------------------------------ */
+/* Approver actions                                                    */
+/* ------------------------------------------------------------------ */
+export type Decision = "APPROVE" | "REJECT" | "RETURN";
+
+export type Settlement = {
+  method?: string | null;
+  ref?: string | null;
+  amount?: number | null;
+  date?: string | null;
+  party?: string | null;
+  paidTo?: string | null;
+};
+
+/** Validates payment (expense) or receipt (income) details and returns the fields to save */
+function settlementData(category: string, s: Settlement | undefined, declared: number, userId: string) {
+  const method = s?.method?.trim() ?? "";
+  const ref = s?.ref?.trim() || null;
+  const allowed: readonly string[] = category === "INCOME" ? RECEIPT_METHODS : PAYMENT_METHODS;
+  if (!allowed.includes(method)) throw new Error(category === "INCOME" ? "Choose how the money was received" : "Choose the payment method");
+  if (category !== "INCOME" && method !== "Cash" && !ref)
+    throw new Error(method === "Cheque" ? "Enter the cheque number" : "Enter the transaction reference");
+  const amount = category === "INCOME" ? Number(s?.amount) : declared;
+  if (!(amount > 0)) throw new Error("Enter the amount received");
+  const date = s?.date ? new Date(s.date) : new Date();
+  if (Number.isNaN(date.getTime())) throw new Error("Enter a valid date");
+  return {
+    settleMethod: method,
+    settleRef: ref,
+    settleAmount: Math.round(amount * 100) / 100,
+    settleDate: date,
+    settleParty: s?.party?.trim() || null,
+    settledById: userId,
+    settledAt: new Date(),
+    ...(s?.paidTo?.trim() ? { payee: s.paidTo.trim() } : {}),
+  };
+}
+
+export async function actOnRequest(
+  requestId: string,
+  userId: string,
+  decision: Decision,
+  comment: string | null,
+  settlement?: Settlement,
+) {
+  const mails: Mail[] = [];
+  await db.$transaction(async (tx) => {
+    const req = await tx.request.findUniqueOrThrow({
+      where: { id: requestId },
+      include: { requester: true, type: true },
+    });
+    if (req.status !== "PENDING") throw new Error("This request is not awaiting approval");
+
+    const appr = await tx.requestApproval.findFirst({
+      where: { requestId, status: "PENDING" },
+      include: { candidates: true },
+      orderBy: { order: "asc" },
+    });
+    if (!appr) throw new Error("No pending step found");
+    if (!appr.candidates.some((c) => c.userId === userId)) throw new Error("You are not an approver for this step");
+
+    // Viewed-before-approved rule
+    const view = await tx.requestView.findUnique({ where: { requestId_userId: { requestId, userId } } });
+    if (!view || (appr.activatedAt && view.lastViewedAt < appr.activatedAt))
+      throw new Error("Open the request before acting on it");
+
+    const actor = await tx.user.findUniqueOrThrow({ where: { id: userId } });
+    if (decision === "APPROVE" && !actor.signatureKey)
+      throw new Error("Add your signature in My profile first");
+    if (decision !== "APPROVE" && !comment?.trim()) throw new Error("Please give a reason");
+
+    const status = decision === "APPROVE" ? "APPROVED" : decision === "REJECT" ? "REJECTED" : "RETURNED";
+    if (decision === "APPROVE" && appr.capturesSettlement) {
+      const data = settlementData(req.type.category, settlement, req.amount, userId);
+      await tx.request.update({ where: { id: requestId }, data });
+      const diff = req.type.category === "INCOME" && Math.abs(data.settleAmount - req.amount) >= 0.01;
+      await tx.activity.create({
+        data: {
+          requestId,
+          userId,
+          action: "EDITED",
+          note:
+            req.type.category === "INCOME"
+              ? `Receipt recorded: ${money(data.settleAmount, req.currency)} by ${data.settleMethod}${data.settleRef ? ` (${data.settleRef})` : ""}${diff ? ` · declared ${money(req.amount, req.currency)}` : ""}`
+              : `Payment recorded: ${data.settleMethod}${data.settleRef ? ` ${data.settleRef}` : ""}${data.settleParty ? ` · received by ${data.settleParty}` : ""}`,
+        },
+      });
+    }
+    await tx.requestApproval.update({
+      where: { id: appr.id },
+      data: {
+        status,
+        actedAt: new Date(),
+        actedById: userId,
+        comment: comment?.trim() || null,
+        signatureKey: decision === "APPROVE" ? actor.signatureKey : null,
+      },
+    });
+    await tx.activity.create({
+      data: { requestId, userId, action: status, note: [appr.name, comment?.trim()].filter(Boolean).join(" — ") },
+    });
+
+    if (decision === "APPROVE") {
+      await activateNext(tx, requestId, mails);
+      return;
+    }
+
+    await tx.request.update({
+      where: { id: requestId },
+      data: { status, currentStep: null, completedAt: decision === "REJECT" ? new Date() : null },
+    });
+    mails.push({
+      userId: req.requesterId,
+      kind: decision === "REJECT" ? "request_declined" : "request_returned",
+      requestId: req.id,
+      sms: `${actor.name} ${decision === "REJECT" ? "declined" : "returned"} ${req.refNo} "${short(req.title)}": ${short(comment ?? "", 70)}. ${appUrl(`/requests/${req.id}`)}`,
+      subject: `${decision === "REJECT" ? "Declined" : "Returned for changes"}: ${req.refNo} – ${req.title}`,
+      html: `<p>Hello ${esc(req.requester.name)},</p>
+<p><b>${esc(actor.name)}</b> ${decision === "REJECT" ? "declined" : "returned"} your request <b>${esc(req.refNo)}</b> at the
+<b>${esc(appr.name)}</b> step.</p>
+<blockquote style="border-left:3px solid #9ed3c9;margin:16px 0;padding:8px 14px;color:#374151">${esc(comment ?? "")}</blockquote>
+${decision === "RETURN" ? "<p>You can make the changes and resubmit it.</p>" : ""}
+<p style="margin-top:24px">${button(appUrl(`/requests/${req.id}`), "Open request")}</p>`,
+    });
+  }, TX);
+  flush(mails);
+}
+
+/** Treasurer records payment on an approved expense that didn't need the payment step (e.g. under the SDA threshold) */
+export async function recordPayment(requestId: string, userId: string, settlement: Settlement) {
+  await db.$transaction(async (tx) => {
+    const req = await tx.request.findUniqueOrThrow({ where: { id: requestId }, include: { type: true } });
+    if (req.status !== "APPROVED" || req.type.category !== "EXPENSE") throw new Error("Only approved expenses can be paid");
+    if (req.settledAt) throw new Error("Payment has already been recorded");
+    const data = settlementData("EXPENSE", settlement, req.amount, userId);
+    await tx.request.update({ where: { id: requestId }, data });
+    await tx.activity.create({
+      data: { requestId, userId, action: "EDITED", note: `Payment recorded: ${data.settleMethod}${data.settleRef ? ` ${data.settleRef}` : ""}` },
+    });
+  }, TX);
+}
+
+export async function recordView(requestId: string, userId: string) {
+  const now = new Date();
+  const existing = await db.requestView.findUnique({ where: { requestId_userId: { requestId, userId } } });
+  if (existing) {
+    await db.requestView.update({ where: { requestId_userId: { requestId, userId } }, data: { lastViewedAt: now } });
+    return;
+  }
+  await db.requestView.create({ data: { requestId, userId } });
+  await db.activity.create({ data: { requestId, userId, action: "VIEWED" } });
+}
+
+const stepApplies = (s: { minAmount: number | null }, amount: number) => s.minAmount == null || amount >= s.minAmount;
+
+/**
+ * Moves an in-progress request onto its type's current approval route (after an admin changes
+ * a workflow). Approvals already given carry over when the new route has a step that signs on
+ * the same line (Elder in Charge, Church Pastor, Treasurer); the rest of the route starts fresh.
+ */
+export async function rerouteToCurrentWorkflow(requestId: string, byUserId: string | null) {
+  const mails: Mail[] = [];
+  const changed = await db.$transaction(async (tx) => {
+    const req = await tx.request.findUniqueOrThrow({
+      where: { id: requestId },
+      include: { type: { include: { steps: { orderBy: { order: "asc" } } } }, approvals: { orderBy: { order: "asc" } } },
+    });
+    if (req.status !== "PENDING") return false;
+    const steps = req.type.steps.filter((s) => stepApplies(s, req.amount));
+    const same =
+      steps.length === req.approvals.filter((a) => a.status !== "SKIPPED" || !a.note?.startsWith("Only required")).length &&
+      steps.every((s, i) => req.approvals.filter((a) => !a.note?.startsWith("Only required"))[i]?.name === s.name);
+    if (same) return false;
+
+    const done = req.approvals.filter((a) => a.status === "APPROVED");
+    await tx.requestApproval.deleteMany({ where: { requestId } });
+    const used = new Set<string>();
+    for (const s of steps) {
+      const prior = done.find((a) => !used.has(a.id) && s.signsAs && slotOf(a) === s.signsAs && !s.capturesSettlement);
+      if (prior) used.add(prior.id);
+      await tx.requestApproval.create({
+        data: {
+          requestId,
+          order: s.order,
+          name: s.name,
+          actionLabel: s.actionLabel,
+          signsAs: s.signsAs,
+          capturesSettlement: s.capturesSettlement,
+          ...(prior
+            ? { status: "APPROVED", actedAt: prior.actedAt, actedById: prior.actedById, signatureKey: prior.signatureKey, comment: prior.comment, activatedAt: prior.activatedAt }
+            : { status: "WAITING" }),
+        },
+      });
+    }
+    await tx.activity.create({
+      data: { requestId, userId: byUserId, action: "EDITED", note: "Moved to the current approval route; earlier approvals kept" },
+    });
+    await activateNext(tx, requestId, mails);
+    return true;
+  }, TX);
+  flush(mails);
+  return changed;
+}
+
+/** Admin tool: re-resolve approvers for a stuck step (e.g. after officers change) */
+export async function refreshPendingApprovers(requestId: string) {
+  const mails: Mail[] = [];
+  await db.$transaction(async (tx) => {
+    const appr = await tx.requestApproval.findFirst({ where: { requestId, status: "PENDING" } });
+    if (!appr) return;
+    await tx.approvalCandidate.deleteMany({ where: { approvalId: appr.id } });
+    await tx.requestApproval.update({ where: { id: appr.id }, data: { status: "WAITING", activatedAt: null, note: null } });
+    await tx.activity.create({ data: { requestId, action: "EDITED", note: `Approvers refreshed for ${appr.name}` } });
+    await activateNext(tx, requestId, mails);
+  }, TX);
+  flush(mails);
+}
+
+function flush(mails: Mail[]) {
+  queueNotices(mails);
+}
+
+const short = (t: string, n = 40) => (t.length > n ? `${t.slice(0, n - 1).trimEnd()}…` : t);
+
+export { getOrg };

@@ -1,0 +1,573 @@
+// StewardFlow – approval workflows for churches
+// String "enums" are used so the same schema works on Postgres (production) and SQLite (local).
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+// Production (Vercel): Postgres, e.g. Neon or Vercel Postgres.
+// Local development can use SQLite instead: scripts/prisma.mjs builds a SQLite copy of this
+// schema automatically when DATABASE_URL starts with "file:".
+datasource db {
+  provider  = "postgresql"
+  url       = env("DATABASE_URL")
+  directUrl = env("DIRECT_URL")
+}
+
+/// One row: the church/organisation this deployment serves (white-label settings)
+model Organization {
+  id               String   @id @default("org")
+  name             String
+  shortName        String?
+  tagline          String?
+  address          String?
+  phone            String?
+  email            String?
+  logoKey          String?
+  currency         String   @default("GHS")
+  lineManagerLabel String   @default("Elder in Charge")
+  /// Calendar month the church year starts on (1-12); used by the "New church year" tool
+  yearStartMonth   Int      @default(1)
+  /// Default country for phone numbers typed without a +country code (ISO, e.g. GH)
+  phoneCountry     String   @default("GH")
+  /// Lines printed top-left on every form, e.g. "ACCRA CITY CONFERENCE OF S.D.A\nODORKOR DISTRICT\nAWOSHIE"
+  letterhead       String?
+  /// Expenses below this use the Payment Voucher
+  voucherLimit     Float    @default(100)
+  /// Expenses at or above this use the SDA voucher and need the treasurer's payment step
+  sdaThreshold     Float    @default(5000)
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+}
+
+model User {
+  id             String    @id @default(cuid())
+  name           String
+  email          String    @unique
+  phone          String?
+  title          String? // e.g. "Elder", "Deaconess", "Bro.", "Sis."
+  passwordHash   String?
+  isActive       Boolean   @default(true)
+  signatureKey   String?
+  signatureAt    DateTime?
+  /// Personal line manager (overrides the department's Elder in Charge)
+  reportsToId    String?
+  reportsTo      User?     @relation("ReportsTo", fields: [reportsToId], references: [id])
+  reports        User[]    @relation("ReportsTo")
+  inviteToken    String?   @unique
+  inviteExpires  DateTime?
+  lastLoginAt    DateTime?
+  notifyEmail    Boolean   @default(true)
+  notifySms      Boolean   @default(true)
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+
+  roles          UserRole[]
+  memberships    Membership[]
+  eldersOf       Department[]          @relation("DepartmentElder")
+  requests       Request[]             @relation("Requester")
+  candidateFor   ApprovalCandidate[]
+  actedOn        RequestApproval[]     @relation("ActedBy")
+  views          RequestView[]
+  activities     Activity[]
+  attachments    Attachment[]
+  refreshTokens  RefreshToken[]
+  committees     CommitteeMember[]
+  plansPrepared  DeptPlan[]   @relation("PlanPreparer")
+  reportsPrepared DeptReport[] @relation("ReportPreparer")
+}
+
+/// Church-wide offices: First Elder, Pastor, Treasurer, Clerk, Administrator...
+model Role {
+  id          String   @id @default(cuid())
+  key         String   @unique
+  name        String
+  description String?
+  /// Can see every request in every department
+  oversight   Boolean  @default(false)
+  /// Can manage members, departments, workflows and settings
+  isAdmin     Boolean  @default(false)
+  /// Can open Analytics (finance and activity reports across the church)
+  reportsAccess Boolean @default(false)
+  system      Boolean  @default(false)
+  createdAt   DateTime @default(now())
+
+  users        UserRole[]
+  creatorFor   RequestTypeCreator[]
+}
+
+model UserRole {
+  userId    String
+  roleId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  role      Role     @relation(fields: [roleId], references: [id], onDelete: Cascade)
+  createdAt DateTime @default(now())
+
+  @@id([userId, roleId])
+}
+
+model Department {
+  id             String   @id @default(cuid())
+  name           String   @unique
+  code           String   @unique
+  description    String?
+  color          String   @default("#6366f1")
+  isActive       Boolean  @default(true)
+  elderInChargeId String?
+  elderInCharge  User?    @relation("DepartmentElder", fields: [elderInChargeId], references: [id])
+  createdAt      DateTime @default(now())
+
+  memberships Membership[]
+  requests    Request[]
+  plans       DeptPlan[]
+  reports     DeptReport[]
+}
+
+/// Time-bound placement of a person in a department. Moving people between years
+/// ends one membership and starts another, so history is preserved.
+model Membership {
+  id           String     @id @default(cuid())
+  userId       String
+  departmentId String
+  /// HEAD | ASSISTANT | SECRETARY | TREASURER | MEMBER
+  position     String     @default("MEMBER")
+  startDate    DateTime   @default(now())
+  endDate      DateTime?
+  isActive     Boolean    @default(true)
+  user         User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  department   Department @relation(fields: [departmentId], references: [id], onDelete: Cascade)
+
+  @@index([userId, isActive])
+  @@index([departmentId, isActive])
+}
+
+/// A configurable kind of request: Expense requisition, Income record, Event proposal...
+model RequestType {
+  id           String   @id @default(cuid())
+  key          String   @unique
+  name         String
+  prefix       String   @unique // reference prefix e.g. EXP -> EXP-2026-0001
+  description  String?
+  /// EXPENSE | INCOME | GENERAL
+  category     String   @default("EXPENSE")
+  icon         String   @default("FileText")
+  color        String   @default("#6366f1")
+  hasAmount    Boolean  @default(true)
+  hasLineItems Boolean  @default(true)
+  requirePayee Boolean  @default(false)
+  requireAttachment Boolean @default(false)
+  /// Tell the Elder in Charge when a request of this type completes (used for income)
+  notifyElderOnComplete Boolean @default(false)
+  isActive     Boolean  @default(true)
+  sortOrder    Int      @default(0)
+  createdAt    DateTime @default(now())
+
+  steps    WorkflowStep[]
+  creators RequestTypeCreator[]
+  requests Request[]
+}
+
+/// Which roles can create a request type. No rows = any active member with a department.
+model RequestTypeCreator {
+  requestTypeId String
+  roleId        String
+  requestType   RequestType @relation(fields: [requestTypeId], references: [id], onDelete: Cascade)
+  role          Role        @relation(fields: [roleId], references: [id], onDelete: Cascade)
+
+  @@id([requestTypeId, roleId])
+}
+
+model WorkflowStep {
+  id            String      @id @default(cuid())
+  requestTypeId String
+  order         Int
+  name          String
+  /// LINE_MANAGER | DEPARTMENT_ELDER | DEPARTMENT_HEAD | ROLES | USER
+  approverKind  String
+  /// Comma-separated role keys when approverKind = ROLES
+  approverRoles String?
+  approverUserId String?
+  /// Verb on the button: "Approve", "Confirm receipt", "Disburse"...
+  actionLabel   String      @default("Approve")
+  /// Step only applies when amount >= minAmount
+  minAmount     Float?
+  /// Signature line on printed forms: ELDER | PASTOR | TREASURER (null = not printed)
+  signsAs       String?
+  /// Approver must enter payment (expense) or receipt (income) details at this step
+  capturesSettlement Boolean @default(false)
+  requestType   RequestType @relation(fields: [requestTypeId], references: [id], onDelete: Cascade)
+
+  @@index([requestTypeId, order])
+}
+
+model Request {
+  id            String    @id @default(cuid())
+  refNo         String    @unique
+  typeId        String
+  requesterId   String
+  departmentId  String
+  title         String
+  description   String?
+  amount        Float     @default(0)
+  currency      String    @default("GHS")
+  payee         String?
+  neededBy      DateTime?
+  /// DRAFT | PENDING | APPROVED | REJECTED | RETURNED | CANCELLED
+  status        String    @default("DRAFT")
+  currentStep   Int?
+  submittedAt   DateTime?
+  completedAt   DateTime?
+  /// Signature snapshot of requester at submission
+  requesterSignatureKey String?
+  /// OFFICIAL | PERSONAL (Expense Request Form "Status")
+  expenseNature String?
+  /// Voucher number issued on approval: PV-… (Payment Voucher) or SDA-… (SDA voucher)
+  docNo         String?
+  /// Honour Certificate number issued on approval: HC-…
+  certNo        String?
+  /// Forms issued on approval, comma-separated: e.g. "VOUCHER,HONOUR", "REQ,HONOUR", "REQ,SDA"
+  docKind       String?
+  /// Payment (expense) or receipt (income) details recorded by the treasurer
+  settleMethod  String?
+  settleRef     String?
+  settleAmount  Float?
+  settleDate    DateTime?
+  /// Expense: who physically received the money. Income: who handed it in.
+  settleParty   String?
+  settledById   String?
+  settledAt     DateTime?
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  type        RequestType       @relation(fields: [typeId], references: [id])
+  requester   User              @relation("Requester", fields: [requesterId], references: [id])
+  department  Department        @relation(fields: [departmentId], references: [id])
+  lineItems   LineItem[]
+  approvals   RequestApproval[]
+  attachments Attachment[]
+  activities  Activity[]
+  views       RequestView[]
+
+  @@index([status])
+  @@index([departmentId])
+  @@index([requesterId])
+}
+
+model LineItem {
+  id          String  @id @default(cuid())
+  requestId   String
+  description String
+  quantity    Float   @default(1)
+  unitPrice   Float   @default(0)
+  sortOrder   Int     @default(0)
+  request     Request @relation(fields: [requestId], references: [id], onDelete: Cascade)
+}
+
+/// An instantiated workflow step for a specific request
+model RequestApproval {
+  id           String    @id @default(cuid())
+  requestId    String
+  order        Int
+  name         String
+  actionLabel  String    @default("Approve")
+  signsAs      String?
+  capturesSettlement Boolean @default(false)
+  /// WAITING | PENDING | APPROVED | REJECTED | RETURNED | SKIPPED
+  status       String    @default("WAITING")
+  note         String?
+  activatedAt  DateTime?
+  actedAt      DateTime?
+  actedById    String?
+  comment      String?
+  signatureKey String?
+  request      Request   @relation(fields: [requestId], references: [id], onDelete: Cascade)
+  actedBy      User?     @relation("ActedBy", fields: [actedById], references: [id])
+  candidates   ApprovalCandidate[]
+
+  @@index([requestId, order])
+  @@index([status])
+}
+
+model ApprovalCandidate {
+  approvalId String
+  userId     String
+  approval   RequestApproval @relation(fields: [approvalId], references: [id], onDelete: Cascade)
+  user       User            @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([approvalId, userId])
+  @@index([userId])
+}
+
+/// "Viewed before approved": every time a person opens a request it is recorded here
+model RequestView {
+  requestId     String
+  userId        String
+  firstViewedAt DateTime @default(now())
+  lastViewedAt  DateTime @default(now())
+  request       Request  @relation(fields: [requestId], references: [id], onDelete: Cascade)
+  user          User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([requestId, userId])
+}
+
+model Attachment {
+  id           String   @id @default(cuid())
+  requestId    String
+  uploadedById String
+  fileName     String
+  contentType  String
+  size         Int
+  blobKey      String
+  createdAt    DateTime @default(now())
+  request      Request  @relation(fields: [requestId], references: [id], onDelete: Cascade)
+  uploadedBy   User     @relation(fields: [uploadedById], references: [id])
+}
+
+/// Timeline / audit trail and comments
+model Activity {
+  id        String   @id @default(cuid())
+  requestId String
+  userId    String?
+  /// CREATED | SUBMITTED | VIEWED | APPROVED | REJECTED | RETURNED | SKIPPED | COMMENT | CANCELLED | COMPLETED | ESCALATED | EDITED
+  action    String
+  note      String?
+  createdAt DateTime @default(now())
+  request   Request  @relation(fields: [requestId], references: [id], onDelete: Cascade)
+  user      User?    @relation(fields: [userId], references: [id])
+
+  @@index([requestId, createdAt])
+}
+
+/// Outbox for every notification (email and SMS). Kept under its original name;
+/// `channel` says how it goes out.
+model EmailLog {
+  id         String    @id @default(cuid())
+  /// email | sms
+  channel    String    @default("email")
+  to         String
+  subject    String
+  html       String
+  body       String    @default("")
+  kind       String?
+  userId     String?
+  requestId  String?
+  /// QUEUED | SENDING | SENT | FAILED | LOGGED (provider not configured)
+  status     String
+  attempts   Int       @default(0)
+  error      String?
+  providerId String?
+  sentAt     DateTime?
+  createdAt  DateTime  @default(now())
+
+  @@index([status])
+}
+
+model Counter {
+  key   String @id
+  value Int    @default(0)
+}
+
+/// Rotating refresh tokens. Only a SHA-256 hash is stored. Each sign-in starts a
+/// "family"; every refresh replaces the token with a new one in the same family.
+/// Presenting an already-rotated token revokes the whole family (theft detection).
+model RefreshToken {
+  id           String    @id @default(cuid())
+  userId       String
+  familyId     String
+  tokenHash    String    @unique
+  expiresAt    DateTime
+  revokedAt    DateTime?
+  revokeReason String?
+  replacedById String?
+  userAgent    String?
+  ip           String?
+  createdAt    DateTime  @default(now())
+  user         User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([familyId])
+}
+
+/* ====================================================================== */
+/* Planning: committees, cycles, budget & programmes, departmental reports */
+/* ====================================================================== */
+
+/// e.g. Finance Committee (reviews budgets), Programmes Committee (reviews programmes)
+model Committee {
+  id          String   @id @default(cuid())
+  name        String   @unique
+  /// BUDGET | PROGRAMME | GENERAL
+  kind        String   @default("GENERAL")
+  description String?
+  createdAt   DateTime @default(now())
+  members     CommitteeMember[]
+}
+
+model CommitteeMember {
+  committeeId String
+  userId      String
+  isChair     Boolean   @default(false)
+  committee   Committee @relation(fields: [committeeId], references: [id], onDelete: Cascade)
+  user        User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([committeeId, userId])
+}
+
+/// A planning round with a deadline: "2027 Budget & Programmes" or "Q1 2027 Departmental Report"
+model Cycle {
+  id          String   @id @default(cuid())
+  /// PLAN | REPORT
+  kind        String
+  title       String
+  year        Int
+  periodStart DateTime
+  periodEnd   DateTime
+  dueAt       DateTime
+  /// OPEN | CLOSED
+  status      String   @default("OPEN")
+  /// REPORT cycles: comma-separated section keys that must be filled
+  requiredSections String?
+  notes       String?
+  createdAt   DateTime @default(now())
+
+  plans   DeptPlan[]
+  reports DeptReport[]
+}
+
+model DeptPlan {
+  id             String    @id @default(cuid())
+  cycleId        String
+  departmentId   String
+  preparedById   String
+  /// DRAFT | SUBMITTED | RETURNED | IN_REVIEW | FINALIZED
+  status         String    @default("DRAFT")
+  objectives     String?
+  submittedAt    DateTime?
+  elderById      String?
+  elderAt        DateTime?
+  elderComment   String?
+  elderSignatureKey String?
+  budgetReviewedAt     DateTime?
+  budgetReviewedById   String?
+  programmesReviewedAt DateTime?
+  programmesReviewedById String?
+  finalizedAt    DateTime?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+
+  cycle       Cycle           @relation(fields: [cycleId], references: [id], onDelete: Cascade)
+  department  Department      @relation(fields: [departmentId], references: [id])
+  preparedBy  User            @relation("PlanPreparer", fields: [preparedById], references: [id])
+  programmes  PlanProgramme[]
+  budgetLines PlanBudgetLine[]
+  notes       PlanNote[]
+
+  @@unique([cycleId, departmentId])
+}
+
+model PlanProgramme {
+  id          String    @id @default(cuid())
+  planId      String
+  title       String
+  objective   String?
+  plannedDate DateTime?
+  venue       String?
+  audience    String?
+  sortOrder   Int       @default(0)
+  /// Programmes Committee: PENDING | RECOMMENDED | RESCHEDULED | NOT_RECOMMENDED
+  decision    String    @default("PENDING")
+  decisionNote String?
+  suggestedDate DateTime?
+  reviewedById String?
+  reviewedAt  DateTime?
+  plan        DeptPlan  @relation(fields: [planId], references: [id], onDelete: Cascade)
+  budgetLines PlanBudgetLine[]
+  updates     ReportProgrammeUpdate[]
+}
+
+model PlanBudgetLine {
+  id           String    @id @default(cuid())
+  planId       String
+  programmeId  String?
+  description  String
+  /// PROGRAMME | EQUIPMENT | WELFARE | TRAINING | ADMIN | OTHER
+  category     String    @default("PROGRAMME")
+  requested    Float
+  sortOrder    Int       @default(0)
+  /// Finance Committee: PENDING | APPROVED | REDUCED | REJECTED
+  decision     String    @default("PENDING")
+  approvedAmount Float?
+  decisionNote String?
+  reviewedById String?
+  reviewedAt   DateTime?
+  plan         DeptPlan       @relation(fields: [planId], references: [id], onDelete: Cascade)
+  programme    PlanProgramme? @relation(fields: [programmeId], references: [id], onDelete: SetNull)
+}
+
+/// Timeline for plans and reports (submitted, returned, approved, committee notes...)
+model PlanNote {
+  id        String   @id @default(cuid())
+  planId    String?
+  reportId  String?
+  userId    String?
+  action    String
+  note      String?
+  createdAt DateTime @default(now())
+  plan      DeptPlan?   @relation(fields: [planId], references: [id], onDelete: Cascade)
+  report    DeptReport? @relation(fields: [reportId], references: [id], onDelete: Cascade)
+
+  @@index([planId])
+  @@index([reportId])
+}
+
+model DeptReport {
+  id           String    @id @default(cuid())
+  cycleId      String
+  departmentId String
+  preparedById String
+  /// DRAFT | SUBMITTED | RETURNED | APPROVED
+  status       String    @default("DRAFT")
+  /// JSON object of section field answers
+  answers      String    @default("{}")
+  submittedAt  DateTime?
+  preparerSignatureKey String?
+  elderById    String?
+  elderAt      DateTime?
+  elderComment String?
+  elderSignatureKey String?
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+
+  cycle      Cycle      @relation(fields: [cycleId], references: [id], onDelete: Cascade)
+  department Department @relation(fields: [departmentId], references: [id])
+  preparedBy User       @relation("ReportPreparer", fields: [preparedById], references: [id])
+  updates    ReportProgrammeUpdate[]
+  notes      PlanNote[]
+
+  @@unique([cycleId, departmentId])
+}
+
+/// How a planned programme went, recorded in the quarterly report
+model ReportProgrammeUpdate {
+  reportId    String
+  programmeId String
+  /// DONE | POSTPONED | CANCELLED | UPCOMING
+  status      String   @default("DONE")
+  attendance  Int?
+  actualCost  Float?
+  note        String?
+  report      DeptReport    @relation(fields: [reportId], references: [id], onDelete: Cascade)
+  programme   PlanProgramme @relation(fields: [programmeId], references: [id], onDelete: Cascade)
+
+  @@id([reportId, programmeId])
+}
+
+/// Files kept in the database when no Blob store is connected (e.g. on Vercel without
+/// BLOB_READ_WRITE_TOKEN): signatures, the logo and attachments.
+model StoredFile {
+  key         String   @id
+  contentType String
+  size        Int
+  data        Bytes
+  createdAt   DateTime @default(now())
+}

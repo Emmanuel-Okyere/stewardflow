@@ -1,0 +1,44 @@
+"use client";
+import { useActionState } from "react";
+import { setupChurch } from "../auth-actions";
+import { Flash } from "@/components/ui";
+import { SubmitButton } from "@/components/SubmitButton";
+
+export function SetupForm() {
+  const [state, action] = useActionState(setupChurch, null);
+  return (
+    <form action={action} className="space-y-4">
+      <Flash error={state?.error} />
+      <fieldset className="space-y-4 rounded-2xl border border-line bg-white p-4">
+        <legend className="px-2 text-xs font-bold uppercase tracking-wider text-brand-600">Church</legend>
+        <div>
+          <label className="label">Church name</label>
+          <input name="churchName" required className="input" placeholder="e.g. Grace Community Church – Central" />
+        </div>
+        <div className="grid gap-4 sm:grid-cols-2">
+          <div>
+            <label className="label">Short name</label>
+            <input name="shortName" className="input" placeholder="e.g. Grace Central" />
+          </div>
+          <div>
+            <label className="label">Currency</label>
+            <select name="currency" className="input" defaultValue="GHS">
+              {["GHS", "NGN", "KES", "ZAR", "USD", "GBP", "EUR", "CAD"].map((c) => <option key={c}>{c}</option>)}
+            </select>
+          </div>
+        </div>
+        <div>
+          <label className="label">What do you call a line manager?</label>
+          <input name="lineManagerLabel" className="input" defaultValue="Elder in Charge" />
+        </div>
+      </fieldset>
+      <fieldset className="space-y-4 rounded-2xl border border-line bg-white p-4">
+        <legend className="px-2 text-xs font-bold uppercase tracking-wider text-brand-600">Administrator</legend>
+        <input name="name" required className="input" placeholder="Full name" />
+        <input name="email" type="email" required className="input" placeholder="Email" />
+        <input name="password" type="password" required minLength={8} className="input" placeholder="Password (8+ characters)" />
+      </fieldset>
+      <SubmitButton className="btn-primary w-full !py-3">Create workspace</SubmitButton>
+    </form>
+  );
+}

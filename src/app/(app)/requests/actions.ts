@@ -1,0 +1,228 @@
+"use server";
+import { redirect } from "next/navigation";
+import { revalidatePath } from "next/cache";
+import { z } from "zod";
+import { db } from "@/lib/db";
+import { requireUser } from "@/lib/auth";
+import { canViewRequest, creatableTypesWhere } from "@/lib/access";
+import { deleteFile, maxUploadBytes, newKey, putFile } from "@/lib/storage";
+import { actOnRequest, nextRefNo, recordPayment, refreshPendingApprovers, rerouteToCurrentWorkflow, submitRequest, type Decision, type Settlement } from "@/lib/workflow";
+import { requireOrg } from "@/lib/org";
+
+const ALLOWED = /^(image\/(png|jpe?g|webp|heic|gif)|application\/pdf|application\/vnd\.openxmlformats-officedocument\.(spreadsheetml\.sheet|wordprocessingml\.document)|application\/msword|application\/vnd\.ms-excel|text\/csv)$/;
+
+const ItemSchema = z.object({
+  description: z.string().trim().min(1),
+  quantity: z.coerce.number().positive(),
+  unitPrice: z.coerce.number().min(0),
+});
+
+const msg = (e: unknown) => (e instanceof Error ? e.message : "Something went wrong");
+
+export async function saveRequest(_: unknown, fd: FormData): Promise<{ error?: string }> {
+  const user = await requireUser();
+  const org = await requireOrg();
+  const id = String(fd.get("id") || "") || null;
+  const intent = String(fd.get("intent") || "draft");
+
+  const type = await db.requestType.findFirst({
+    where: { AND: [{ id: String(fd.get("typeId")) }, creatableTypesWhere(user)] },
+  });
+  if (!type) return { error: "You can't raise this type of request" };
+
+  const departmentId = String(fd.get("departmentId") || "");
+  const allowedDept = user.hasOversight || user.departmentIds.includes(departmentId) || user.elderDepartmentIds.includes(departmentId);
+  if (!departmentId || !allowedDept) return { error: "Choose a department" };
+
+  const title = String(fd.get("title") || "").trim();
+  if (!title) return { error: "Give the request a title" };
+
+  let items: z.infer<typeof ItemSchema>[] = [];
+  let amount = 0;
+  if (type.hasLineItems) {
+    try {
+      const raw = JSON.parse(String(fd.get("items") || "[]")) as unknown[];
+      items = raw
+        .filter((r) => r && typeof r === "object" && String((r as { description?: string }).description ?? "").trim())
+        .map((r) => ItemSchema.parse(r));
+    } catch {
+      return { error: "Each line needs a description, quantity and price" };
+    }
+    amount = items.reduce((s, i) => s + i.quantity * i.unitPrice, 0);
+  } else if (type.hasAmount) {
+    amount = Number(fd.get("amount") || 0);
+  }
+  amount = Math.round(amount * 100) / 100;
+
+  const payee = String(fd.get("payee") || "").trim() || null;
+  const neededByRaw = String(fd.get("neededBy") || "");
+  const files = fd.getAll("files").filter((f): f is File => f instanceof File && f.size > 0);
+  for (const f of files) {
+    if (f.size > maxUploadBytes()) return { error: `${f.name} is larger than ${maxUploadBytes() / 1024 / 1024} MB` };
+    if (!ALLOWED.test(f.type)) return { error: `${f.name}: only images, PDF, Word, Excel or CSV files are allowed` };
+  }
+
+  if (intent === "submit") {
+    if (type.hasAmount && amount <= 0) return { error: "Enter an amount greater than zero" };
+    if (type.requirePayee && !payee) return { error: `Enter who the ${type.category === "INCOME" ? "money is from" : "payment is to"}` };
+    if (!user.signatureKey) return { error: "Add your signature in My profile before submitting" };
+  }
+
+  const nature = String(fd.get("expenseNature") || "");
+  const data = {
+    expenseNature: type.category === "EXPENSE" ? (nature === "PERSONAL" ? "PERSONAL" : "OFFICIAL") : null,
+    typeId: type.id,
+    departmentId,
+    title,
+    description: String(fd.get("description") || "").trim() || null,
+    amount,
+    currency: org.currency,
+    payee,
+    neededBy: neededByRaw ? new Date(neededByRaw) : null,
+  };
+
+  let requestId: string;
+  try {
+    if (id) {
+      const existing = await db.request.findUnique({ where: { id } });
+      if (!existing || existing.requesterId !== user.id || !["DRAFT", "RETURNED"].includes(existing.status))
+        return { error: "This request can no longer be edited" };
+      await db.$transaction([
+        db.lineItem.deleteMany({ where: { requestId: id } }),
+        db.request.update({
+          where: { id },
+          data: { ...data, lineItems: { create: items.map((it, i) => ({ ...it, sortOrder: i })) } },
+        }),
+        db.activity.create({ data: { requestId: id, userId: user.id, action: "EDITED" } }),
+      ]);
+      requestId = id;
+    } else {
+      const created = await db.$transaction(async (tx) => {
+        const refNo = await nextRefNo(tx, type.prefix);
+        const r = await tx.request.create({
+          data: {
+            ...data,
+            refNo,
+            requesterId: user.id,
+            lineItems: { create: items.map((it, i) => ({ ...it, sortOrder: i })) },
+          },
+        });
+        await tx.activity.create({ data: { requestId: r.id, userId: user.id, action: "CREATED" } });
+        return r;
+      });
+      requestId = created.id;
+    }
+
+    for (const f of files) {
+      const key = await putFile(newKey(`attachments/${requestId}`, f.name), Buffer.from(await f.arrayBuffer()), f.type);
+      await db.attachment.create({
+        data: { requestId, uploadedById: user.id, fileName: f.name.slice(0, 200), contentType: f.type, size: f.size, blobKey: key },
+      });
+    }
+
+    if (intent === "submit") {
+      if (type.requireAttachment && !(await db.attachment.count({ where: { requestId } })))
+        return { error: "Attach a receipt or document. Your draft was saved." };
+      await submitRequest(requestId, user.id);
+    }
+  } catch (e) {
+    return { error: msg(e) };
+  }
+  revalidatePath("/", "layout");
+  redirect(`/requests/${requestId}`);
+}
+
+export async function decide(_: unknown, fd: FormData): Promise<{ error?: string; ok?: string }> {
+  const user = await requireUser();
+  const requestId = String(fd.get("requestId"));
+  const decision = String(fd.get("decision")) as Decision;
+  if (!["APPROVE", "REJECT", "RETURN"].includes(decision)) return { error: "Unknown action" };
+  if (fd.get("reviewed") !== "on") return { error: "Confirm you've reviewed the request" };
+  try {
+    await actOnRequest(requestId, user.id, decision, String(fd.get("comment") || "") || null, settlementFrom(fd));
+  } catch (e) {
+    return { error: msg(e) };
+  }
+  revalidatePath("/", "layout");
+  return { ok: decision === "APPROVE" ? "Approved." : decision === "RETURN" ? "Returned to the requester." : "Declined." };
+}
+
+export async function addComment(fd: FormData) {
+  const user = await requireUser();
+  const requestId = String(fd.get("requestId"));
+  const note = String(fd.get("note") || "").trim();
+  if (!note || !(await canViewRequest(user, requestId))) return;
+  await db.activity.create({ data: { requestId, userId: user.id, action: "COMMENT", note: note.slice(0, 2000) } });
+  revalidatePath(`/requests/${requestId}`);
+}
+
+export async function submitDraft(fd: FormData) {
+  const user = await requireUser();
+  const requestId = String(fd.get("requestId"));
+  await submitRequest(requestId, user.id);
+  revalidatePath("/", "layout");
+}
+
+export async function cancelRequest(fd: FormData) {
+  const user = await requireUser();
+  const requestId = String(fd.get("requestId"));
+  const r = await db.request.findUnique({ where: { id: requestId } });
+  if (!r || (r.requesterId !== user.id && !user.isAdmin)) return;
+  if (!["DRAFT", "PENDING", "RETURNED"].includes(r.status)) return;
+  await db.$transaction([
+    db.request.update({ where: { id: requestId }, data: { status: "CANCELLED", currentStep: null, completedAt: new Date() } }),
+    db.requestApproval.updateMany({ where: { requestId, status: { in: ["PENDING", "WAITING"] } }, data: { status: "SKIPPED", note: "Request cancelled" } }),
+    db.activity.create({ data: { requestId, userId: user.id, action: "CANCELLED" } }),
+  ]);
+  revalidatePath("/", "layout");
+}
+
+export async function deleteAttachment(fd: FormData) {
+  const user = await requireUser();
+  const att = await db.attachment.findUnique({ where: { id: String(fd.get("id")) }, include: { request: true } });
+  if (!att || att.request.requesterId !== user.id || !["DRAFT", "RETURNED"].includes(att.request.status)) return;
+  await db.attachment.delete({ where: { id: att.id } });
+  await deleteFile(att.blobKey);
+  revalidatePath(`/requests/${att.requestId}`);
+}
+
+export async function refreshApprovers(fd: FormData) {
+  const user = await requireUser();
+  if (!user.isAdmin) return;
+  await refreshPendingApprovers(String(fd.get("requestId")));
+  revalidatePath("/", "layout");
+}
+
+function settlementFrom(fd: FormData): Settlement {
+  const g = (k: string) => (fd.get(k) == null ? null : String(fd.get(k)));
+  return {
+    method: g("settleMethod"),
+    ref: g("settleRef"),
+    amount: g("settleAmount") ? Number(g("settleAmount")) : null,
+    date: g("settleDate"),
+    party: g("settleParty"),
+    paidTo: g("paidTo"),
+  };
+}
+
+/** Treasurer records payment details on an approved expense (optional below the SDA threshold) */
+export async function recordPaymentAction(_: unknown, fd: FormData): Promise<{ error?: string; ok?: string }> {
+  const user = await requireUser();
+  if (!user.isAdmin && !user.roleKeys.some((k) => ["TREASURER", "ASST_TREASURER"].includes(k)))
+    return { error: "Only the treasury can record payments" };
+  try {
+    await recordPayment(String(fd.get("requestId")), user.id, settlementFrom(fd));
+  } catch (e) {
+    return { error: msg(e) };
+  }
+  revalidatePath("/", "layout");
+  return { ok: "Payment recorded" };
+}
+
+/** Admin: apply the request type's current approval route to a request in progress */
+export async function rerouteAction(fd: FormData) {
+  const user = await requireUser();
+  if (!user.isAdmin) return;
+  await rerouteToCurrentWorkflow(String(fd.get("requestId")), user.id);
+  revalidatePath("/", "layout");
+}
