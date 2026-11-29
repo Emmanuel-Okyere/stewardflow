@@ -1,6 +1,7 @@
 import type { Metadata, Viewport } from "next";
 import "./globals.css";
 import { getOrg } from "@/lib/org";
+import { StaleDeployGuard } from "@/components/StaleDeployGuard";
 
 export async function generateMetadata(): Promise<Metadata> {
   const org = await getOrg().catch(() => null);
@@ -24,7 +25,10 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
           rel="stylesheet"
         />
       </head>
-      <body className="min-h-dvh font-sans antialiased">{children}</body>
+      <body className="min-h-dvh font-sans antialiased">
+        <StaleDeployGuard />
+        {children}
+      </body>
     </html>
   );
 }
