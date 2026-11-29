@@ -3,6 +3,7 @@ import { useActionState } from "react";
 import { completeOnboarding } from "../../auth-actions";
 import { Flash } from "@/components/ui";
 import { SubmitButton } from "@/components/SubmitButton";
+import { PasswordInput } from "@/components/PasswordInput";
 import { SignaturePad } from "@/components/SignaturePad";
 
 export function OnboardForm({ token, name }: { token: string; name: string }) {
@@ -14,11 +15,11 @@ export function OnboardForm({ token, name }: { token: string; name: string }) {
       <div className="grid gap-4 sm:grid-cols-2">
         <div>
           <label className="label">Password</label>
-          <input name="password" type="password" required minLength={8} className="input" autoComplete="new-password" />
+          <PasswordInput name="password" autoComplete="new-password" minLength={8} />
         </div>
         <div>
           <label className="label">Confirm password</label>
-          <input name="confirm" type="password" required minLength={8} className="input" autoComplete="new-password" />
+          <PasswordInput name="confirm" autoComplete="new-password" matches="password" />
         </div>
       </div>
       <div>

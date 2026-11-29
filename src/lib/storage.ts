@@ -7,9 +7,9 @@ import crypto from "crypto";
  * File storage for signatures, attachments and the church logo. In order of preference:
  *  - Vercel Blob (private store): BLOB_READ_WRITE_TOKEN is set (connect a Blob store to the Vercel project)
  *  - Azure Blob Storage: AZURE_STORAGE_CONNECTION_STRING is set
- *  - Database (StoredFile table): on Vercel with no Blob store, or FILE_STORAGE=database.
+ *  - Database (StoredFile table): on Vercel with no Blob store, any Postgres database, or FILE_STORAGE=database.
  *    Works out of the box; uploads are capped smaller to keep the database lean.
- *  - Local disk (./storage): local development
+ *  - Local disk (./storage): local development with SQLite only
  * Files are never linked to directly: they are streamed through /api/files/<key> after an access check.
  */
 const LOCAL_ROOT = path.join(process.cwd(), "storage");
@@ -19,6 +19,9 @@ export function storageProvider(): Provider {
   if (process.env.BLOB_READ_WRITE_TOKEN || process.env.BLOB_STORE_ID) return "vercel";
   if (process.env.AZURE_STORAGE_CONNECTION_STRING) return "azure";
   if (process.env.FILE_STORAGE === "database" || process.env.VERCEL) return "database";
+  // A shared Postgres database (e.g. Neon used from a laptop): keep files with the data,
+  // otherwise they'd only exist on this computer and show as broken images everywhere else
+  if (!(process.env.DATABASE_URL ?? "").startsWith("file:")) return "database";
   return "local";
 }
 
@@ -87,6 +90,8 @@ export async function getFile(key: string): Promise<{ data: Buffer; contentType:
   if (fromPrimary) return fromPrimary;
   // Files saved in the database earlier (before a Blob store was connected) keep working
   if (provider !== "database") return readDatabase(key).catch(() => null);
+  // …and files saved on this computer's disk before files moved into the database
+  if (!process.env.VERCEL) return readPrimary("local", key).catch(() => null);
   return null;
 }
 

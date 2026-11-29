@@ -161,7 +161,7 @@ async function activateNext(tx: Tx, requestId: string, mails: Mail[]) {
     if (appr.status !== "WAITING") continue;
     const step = req.type.steps.find((s) => s.order === appr.order);
     let ids = step ? await resolveCandidates(tx, step, req) : [];
-    let note: string | null = null;
+    const note: string | null = null;
 
     const wasOnlyRequester = ids.length > 0 && ids.every((id) => id === req.requesterId);
     ids = ids.filter((id) => id !== req.requesterId); // nobody approves their own request
@@ -176,14 +176,12 @@ async function activateNext(tx: Tx, requestId: string, mails: Mail[]) {
     }
 
     if (!ids.length) {
-      // Nobody configured – escalate to administrators so the request never gets stuck
+      // Nobody found for this step: administrators take it so the request never gets stuck (quietly)
       const admins = await tx.user.findMany({
         where: { isActive: true, id: { not: req.requesterId }, roles: { some: { role: { isAdmin: true } } } },
         select: { id: true },
       });
       ids = admins.map((a) => a.id);
-      note = "No approver configured for this step – escalated to administrators";
-      await tx.activity.create({ data: { requestId, action: "ESCALATED", note: `${appr.name}: ${note}` } });
     }
 
     await tx.requestApproval.update({

@@ -109,7 +109,7 @@ export async function saveRequest(_: unknown, fd: FormData): Promise<{ error?: s
         });
         await tx.activity.create({ data: { requestId: r.id, userId: user.id, action: "CREATED" } });
         return r;
-      });
+      }, { maxWait: 10_000, timeout: 20_000 });
       requestId = created.id;
     }
 

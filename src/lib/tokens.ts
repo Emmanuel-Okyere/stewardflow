@@ -52,7 +52,7 @@ export async function issueTokens(userId: string, meta: Meta = {}): Promise<Toke
   };
 }
 
-export async function rotateRefreshToken(raw: string | undefined | null, meta: Meta = {}): Promise<TokenPair | null> {
+export async function rotateRefreshToken(raw: string | undefined | null, meta: Meta = {}, retried = false): Promise<TokenPair | null> {
   if (!raw) return null;
   const current = await db.refreshToken.findUnique({ where: { tokenHash: hash(raw) }, include: { user: true } });
   if (!current) return null;
@@ -102,9 +102,23 @@ export async function rotateRefreshToken(raw: string | undefined | null, meta: M
     });
     if (res.count === 0) throw new Error("race");
     return true;
-  }).catch(() => false);
+  }, { maxWait: 10_000, timeout: 15_000 }).catch(() => false);
 
-  if (!ok) return rotateRefreshToken(raw, meta); // lost the race -> grace path
+  if (!ok) {
+    if (retried) return null;
+    const again = await db.refreshToken.findUnique({ where: { id: current.id }, select: { revokedAt: true } });
+    // another request rotated it first -> take the grace path once
+    if (again?.revokedAt) return rotateRefreshToken(raw, meta, true);
+    // the database was slow or briefly unavailable: keep the current refresh token and carry on
+    return {
+      accessToken: await signAccessToken(current.userId, current.familyId),
+      accessTokenExpiresIn: ACCESS_TTL_SECONDS,
+      refreshToken: null,
+      refreshTokenExpiresIn: REFRESH_TTL_SECONDS,
+      userId: current.userId,
+      sessionId: current.familyId,
+    };
+  }
   return {
     accessToken: await signAccessToken(current.userId, current.familyId),
     accessTokenExpiresIn: ACCESS_TTL_SECONDS,

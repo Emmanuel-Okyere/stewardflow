@@ -195,7 +195,7 @@ export async function applyChurchYear(_: R, fd: FormData): Promise<R> {
       const elder = s(fd, `elder_${d.id}`) || null;
       if (elder !== d.elderInChargeId) await tx.department.update({ where: { id: d.id }, data: { elderInChargeId: elder } });
     }
-  });
+  }, { maxWait: 10_000, timeout: 60_000 }); // many small writes; allow for a slow database connection
   done();
   return { ok: `Church year applied: ${added} added, ${moved} moved, ${ended} ended, ${plural(changed, "change", "changes")} of office.` };
 }

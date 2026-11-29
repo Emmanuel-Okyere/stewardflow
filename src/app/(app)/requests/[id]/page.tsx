@@ -20,7 +20,7 @@ export const metadata = { title: "Request" };
 const VERB: Record<string, string> = {
   CREATED: "created the request", SUBMITTED: "submitted for approval", VIEWED: "viewed the request", APPROVED: "approved",
   REJECTED: "declined", RETURNED: "returned for changes", SKIPPED: "step skipped", COMMENT: "commented", CANCELLED: "cancelled the request",
-  COMPLETED: "request fully approved", ESCALATED: "escalated", EDITED: "updated the request",
+  COMPLETED: "request fully approved", EDITED: "updated the request",
 };
 
 export default async function RequestPage({ params }: { params: Promise<{ id: string }> }) {
@@ -40,7 +40,7 @@ export default async function RequestPage({ params }: { params: Promise<{ id: st
       lineItems: { orderBy: { sortOrder: "asc" } },
       attachments: { orderBy: { createdAt: "asc" } },
       approvals: { orderBy: { order: "asc" }, include: { actedBy: true, candidates: { include: { user: true } } } },
-      activities: { orderBy: { createdAt: "asc" }, include: { user: true } },
+      activities: { where: { action: { not: "ESCALATED" } }, orderBy: { createdAt: "asc" }, include: { user: true } },
       views: { include: { user: true }, orderBy: { firstViewedAt: "asc" } },
     },
   });
@@ -118,7 +118,7 @@ export default async function RequestPage({ params }: { params: Promise<{ id: st
               actionLabel: a.actionLabel,
               actedBy: a.actedBy?.name,
               actedAt: a.actedAt,
-              note: a.note,
+              note: a.note?.includes("escalated to administrators") ? null : a.note,
               candidates: a.candidates.map((c) => c.user.name),
             }))}
           />

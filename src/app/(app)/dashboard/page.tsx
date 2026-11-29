@@ -40,7 +40,7 @@ export default async function Dashboard() {
     }),
     db.requestType.findMany({ where: creatableTypesWhere(user), orderBy: { sortOrder: "asc" } }),
     db.activity.findMany({
-      where: { request: visible, action: { not: "VIEWED" } },
+      where: { request: visible, action: { notIn: ["VIEWED", "ESCALATED"] } },
       include: { user: true, request: { select: { id: true, refNo: true, title: true } } },
       orderBy: { createdAt: "desc" },
       take: 8,

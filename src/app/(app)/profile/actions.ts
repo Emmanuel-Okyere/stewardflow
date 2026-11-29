@@ -30,6 +30,7 @@ export async function changePassword(_: unknown, fd: FormData) {
   const current = String(fd.get("current") || "");
   const next = String(fd.get("next") || "");
   if (next.length < 8) return { error: "New password must be at least 8 characters" };
+  if (fd.has("confirmNext") && String(fd.get("confirmNext")) !== next) return { error: "The new passwords don't match" };
   if (!user.passwordHash || !(await bcrypt.compare(current, user.passwordHash))) return { error: "Current password is incorrect" };
   await db.user.update({ where: { id: user.id }, data: { passwordHash: await bcrypt.hash(next, 10) } });
   await revokeAllForUser(user.id, "password changed", user.sessionId);

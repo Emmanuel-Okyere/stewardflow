@@ -88,7 +88,7 @@ Commit the new folder in `prisma/migrations`, and the next deploy applies it. Lo
   on the timeline.
 - **Return / decline**: returning sends it back to the requester to edit and resubmit, and the route restarts.
 - **Signatures** are captured at onboarding (draw, type, or photograph one on paper), stored in Vercel
-  Blob (or `./storage` locally) and snapshotted onto each approval, so changing your signature
+  Blob or the database (`./storage` only with a local SQLite database) and snapshotted onto each approval, so changing your signature
   later never alters signed records. **Preview & print** produces a signed voucher (save it as a PDF).
 - **Visibility**: members see their own requests and those of their departments. Elders see the
   departments they oversee. Oversight roles (Pastor, First Elder, Treasurer, Auditor, Admin) see everything.
@@ -96,7 +96,7 @@ Commit the new folder in `prisma/migrations`, and the next deploy applies it. Lo
   one at a time, or use **Church year** to review every department at once: keep, change office, move,
   end term, and reassign each Elder in Charge. Past terms stay in the history. If a request is stuck
   with someone who left office, an admin can **re-route** its current step.
-- If a step resolves to nobody (e.g. no Elder in Charge set), it escalates to administrators so nothing stalls.
+- If a step resolves to nobody (e.g. no Elder in Charge set), administrators receive it so nothing stalls. No notice is shown on the request.
   A requester who holds the office for a step skips it, so nobody approves their own request.
 
 ## Printed forms and payments

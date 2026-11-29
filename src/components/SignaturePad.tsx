@@ -2,6 +2,7 @@
 import { useEffect, useRef, useState } from "react";
 import SignaturePadLib from "signature_pad";
 import { Eraser, Undo2, PenLine, Type, Upload, Check } from "lucide-react";
+import { cleanSignature } from "@/lib/clean-signature";
 
 type Mode = "draw" | "type" | "upload";
 
@@ -16,6 +17,7 @@ export function SignaturePad({ name = "signature", defaultName = "" }: { name?: 
   const [value, setValue] = useState("");
   const [typed, setTyped] = useState(defaultName);
   const [ink, setInk] = useState("#14213d");
+  const [uploadError, setUploadError] = useState("");
 
   // Drawing pad
   useEffect(() => {
@@ -63,26 +65,24 @@ export function SignaturePad({ name = "signature", defaultName = "" }: { name?: 
   }, [typed, mode, ink]);
 
   const onUpload = (f: File | undefined) => {
+    setUploadError("");
     if (!f) return;
-    if (f.size > 2 * 1024 * 1024) return alert("Please choose an image under 2 MB");
+    if (!f.type.startsWith("image/")) return setUploadError("Please choose a photo or image file.");
+    if (f.size > 25 * 1024 * 1024) return setUploadError("That image is very large. Please choose one under 25 MB.");
+    const url = URL.createObjectURL(f);
     const img = new Image();
     img.onload = () => {
-      // Remove the paper background: make light pixels transparent
-      const c = document.createElement("canvas");
-      const scale = Math.min(1, 900 / img.width);
-      c.width = img.width * scale;
-      c.height = img.height * scale;
-      const ctx = c.getContext("2d")!;
-      ctx.drawImage(img, 0, 0, c.width, c.height);
-      const d = ctx.getImageData(0, 0, c.width, c.height);
-      for (let i = 0; i < d.data.length; i += 4) {
-        const lum = 0.299 * d.data[i]! + 0.587 * d.data[i + 1]! + 0.114 * d.data[i + 2]!;
-        if (lum > 175) d.data[i + 3] = 0;
-      }
-      ctx.putImageData(d, 0, 0);
-      setValue(trim(c));
+      URL.revokeObjectURL(url);
+      const cleaned = cleanSignature(img, ink);
+      const out = cleaned ? trim(cleaned) : "";
+      if (!out) setUploadError("We couldn't find a signature in that image. Sign in dark ink on plain white paper and try again.");
+      setValue(out);
     };
-    img.src = URL.createObjectURL(f);
+    img.onerror = () => {
+      URL.revokeObjectURL(url);
+      setUploadError("That image couldn't be opened. Try a JPG or PNG photo.");
+    };
+    img.src = url;
   };
 
   const clear = () => {
@@ -180,8 +180,12 @@ export function SignaturePad({ name = "signature", defaultName = "" }: { name?: 
               Take a photo of a signature on white paper, or upload an image
             </span>
           )}
-          <input type="file" accept="image/*" capture="environment" className="hidden" onChange={(e) => onUpload(e.target.files?.[0])} />
+          <input type="file" accept="image/*" className="hidden" onChange={(e) => { onUpload(e.target.files?.[0]); e.target.value = ""; }} />
         </label>
+      )}
+      {mode === "upload" && uploadError && <p className="mt-2 text-xs font-medium text-rose-600">{uploadError}</p>}
+      {mode === "upload" && value && (
+        <p className="mt-2 flex items-center gap-1 text-xs font-medium text-emerald-600"><Check size={14} /> Background removed. Tap the box to choose a different image</p>
       )}
 
       {value && mode !== "upload" && (

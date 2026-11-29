@@ -1,6 +1,7 @@
 "use client";
 import { Children, isValidElement, useEffect, useId, useMemo, useRef, useState, type ReactElement, type ReactNode } from "react";
 import { Check, ChevronDown, Search } from "lucide-react";
+import { FloatingPanel } from "./FloatingPanel";
 
 type Opt = { value: string; label: string; group?: string; disabled?: boolean };
 
@@ -44,6 +45,7 @@ export function SearchSelect({
   const [active, setActive] = useState(0);
   const root = useRef<HTMLDivElement>(null);
   const searchRef = useRef<HTMLInputElement>(null);
+  const panel = useRef<HTMLDivElement>(null);
   const button = useRef<HTMLButtonElement>(null);
   const hidden = useRef<HTMLInputElement>(null);
   const picked = useRef(false);
@@ -59,9 +61,11 @@ export function SearchSelect({
 
   useEffect(() => {
     if (!open) return;
-    const close = (e: MouseEvent) => !root.current?.contains(e.target as Node) && setOpen(false);
+    const close = (e: MouseEvent) => {
+      const t = e.target as Node;
+      if (!root.current?.contains(t) && !panel.current?.contains(t)) setOpen(false);
+    };
     document.addEventListener("mousedown", close);
-    (searchable ? searchRef.current : null)?.focus();
     const i = matches.findIndex((m) => m.value === current);
     setActive(i >= 0 ? i : 0);
     return () => document.removeEventListener("mousedown", close);
@@ -123,12 +127,13 @@ export function SearchSelect({
       </button>
 
       {open && (
-        <div className="absolute left-0 z-40 mt-1.5 w-full min-w-[220px] overflow-hidden rounded-[14px] border border-line bg-white shadow-[0_16px_40px_-12px_rgba(15,35,56,0.28)]">
+        <FloatingPanel anchor={button} panelRef={panel}>
           {searchable && (
             <div className="flex items-center gap-2 border-b border-line px-3 py-2">
               <Search size={15} className="text-muted" />
               <input
                 ref={searchRef}
+                autoFocus
                 value={q}
                 onChange={(e) => setQ(e.target.value)}
                 onKeyDown={keys}
@@ -140,7 +145,7 @@ export function SearchSelect({
               />
             </div>
           )}
-          <ul id={listId} role="listbox" className="max-h-64 overflow-y-auto p-1.5">
+          <ul id={listId} role="listbox" className="min-h-0 flex-1 overflow-y-auto p-1.5">
             {matches.length === 0 && <li className="px-3 py-4 text-center text-sm text-muted">No matches for “{q}”</li>}
             {matches.map((o, i) => (
               <li key={`${o.group ?? ""}:${o.value}`}>
@@ -160,7 +165,7 @@ export function SearchSelect({
               </li>
             ))}
           </ul>
-        </div>
+        </FloatingPanel>
       )}
     </div>
   );

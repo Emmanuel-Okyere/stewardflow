@@ -9,6 +9,7 @@ import { changePassword, revokeOtherSessions, revokeSession, saveSignature, upda
 import { listSessions } from "@/lib/tokens";
 import { ago } from "@/lib/format";
 import { SubmitButton } from "@/components/SubmitButton";
+import { PasswordInput } from "@/components/PasswordInput";
 import { Monitor, Smartphone } from "lucide-react";
 import { displayPhone } from "@/lib/phone";
 
@@ -64,8 +65,9 @@ export default async function Profile({ searchParams }: { searchParams: Promise<
           <section className="card p-5">
             <h2 className="mb-4 font-bold">Change password</h2>
             <SimpleForm action={changePassword} submit="Update password">
-              <input name="current" type="password" className="input" placeholder="Current password" required autoComplete="current-password" />
-              <input name="next" type="password" className="input" placeholder="New password (8+ characters)" required autoComplete="new-password" />
+              <PasswordInput name="current" placeholder="Current password" />
+              <PasswordInput name="next" autoComplete="new-password" minLength={8} placeholder="New password" />
+              <PasswordInput name="confirmNext" autoComplete="new-password" matches="next" placeholder="Confirm new password" />
             </SimpleForm>
           </section>
         </div>

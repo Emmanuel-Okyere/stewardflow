@@ -3,6 +3,7 @@ import { useActionState } from "react";
 import { setupChurch } from "../auth-actions";
 import { Flash } from "@/components/ui";
 import { SubmitButton } from "@/components/SubmitButton";
+import { PasswordInput } from "@/components/PasswordInput";
 
 export function SetupForm() {
   const [state, action] = useActionState(setupChurch, null);
@@ -36,7 +37,7 @@ export function SetupForm() {
         <legend className="px-2 text-xs font-bold uppercase tracking-wider text-brand-600">Administrator</legend>
         <input name="name" required className="input" placeholder="Full name" />
         <input name="email" type="email" required className="input" placeholder="Email" />
-        <input name="password" type="password" required minLength={8} className="input" placeholder="Password (8+ characters)" />
+        <PasswordInput name="password" autoComplete="new-password" minLength={8} placeholder="Password" />
       </fieldset>
       <SubmitButton className="btn-primary w-full !py-3">Create workspace</SubmitButton>
     </form>

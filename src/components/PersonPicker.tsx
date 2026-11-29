@@ -2,6 +2,7 @@
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { ChevronDown, Search, Check, X } from "lucide-react";
 import { initials } from "@/lib/format";
+import { FloatingPanel } from "./FloatingPanel";
 
 export type Person = { id: string; name: string; sub?: string };
 
@@ -25,6 +26,8 @@ export function PersonPicker({
   const [active, setActive] = useState(0);
   const root = useRef<HTMLDivElement>(null);
   const search = useRef<HTMLInputElement>(null);
+  const button = useRef<HTMLButtonElement>(null);
+  const panel = useRef<HTMLDivElement>(null);
   const listId = useId();
   const selected = people.find((p) => p.id === value);
 
@@ -35,9 +38,11 @@ export function PersonPicker({
 
   useEffect(() => {
     if (!open) return;
-    const close = (e: MouseEvent) => !root.current?.contains(e.target as Node) && setOpen(false);
+    const close = (e: MouseEvent) => {
+      const t = e.target as Node;
+      if (!root.current?.contains(t) && !panel.current?.contains(t)) setOpen(false);
+    };
     document.addEventListener("mousedown", close);
-    search.current?.focus();
     return () => document.removeEventListener("mousedown", close);
   }, [open]);
   useEffect(() => setActive(0), [q]);
@@ -53,6 +58,7 @@ export function PersonPicker({
     <div ref={root} className="relative">
       <input type="hidden" name={name} value={value} />
       <button
+        ref={button}
         type="button"
         onClick={() => setOpen((o) => !o)}
         aria-haspopup="listbox"
@@ -82,11 +88,12 @@ export function PersonPicker({
       </button>
 
       {open && (
-        <div className="absolute left-0 right-0 z-30 mt-1.5 min-w-[240px] overflow-hidden rounded-[14px] border border-line bg-white shadow-[0_16px_40px_-12px_rgba(15,35,56,0.28)]">
+        <FloatingPanel anchor={button} panelRef={panel} minWidth={240}>
           <div className="flex items-center gap-2 border-b border-line px-3 py-2">
             <Search size={15} className="text-muted" />
             <input
               ref={search}
+              autoFocus
               value={q}
               onChange={(e) => setQ(e.target.value)}
               onKeyDown={(e) => {
@@ -102,7 +109,7 @@ export function PersonPicker({
               aria-expanded
             />
           </div>
-          <ul id={listId} role="listbox" className="max-h-64 overflow-y-auto p-1.5">
+          <ul id={listId} role="listbox" className="min-h-0 flex-1 overflow-y-auto p-1.5">
             {matches.length === 0 && <li className="px-3 py-4 text-center text-sm text-muted">No one matches “{q}”</li>}
             {matches.map((p, i) => (
               <li
@@ -122,7 +129,7 @@ export function PersonPicker({
               </li>
             ))}
           </ul>
-        </div>
+        </FloatingPanel>
       )}
     </div>
   );

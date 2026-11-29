@@ -10,3 +10,4 @@ prisma/*.db-journal
 next-env.d.ts
 *.tsbuildinfo
 prisma/schema.sqlite.prisma
+.next-root-owned/
