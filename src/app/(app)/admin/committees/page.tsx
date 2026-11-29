@@ -1,4 +1,4 @@
-import { Crown, X, Plus, Trash2 } from "lucide-react";
+import { X, Plus, Trash2 } from "lucide-react";
 import { requireAdmin } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { Avatar, PageHeader } from "@/components/ui";
@@ -39,7 +39,7 @@ export default async function Committees() {
                   <li key={m.userId} className="flex items-center gap-2.5">
                     <Avatar name={m.user.name} size={28} />
                     <span className="flex-1 text-sm font-medium">{m.user.name}</span>
-                    {m.isChair && <span className="chip bg-amber-50 text-amber-700"><Crown size={11} /> Chair</span>}
+                    {m.isChair && <span className="chip bg-brand-50 text-brand-700">Chairperson</span>}
                     <form action={removeCommitteeMember}>
                       <input type="hidden" name="committeeId" value={c.id} />
                       <input type="hidden" name="userId" value={m.userId} />
