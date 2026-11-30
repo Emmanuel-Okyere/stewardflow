@@ -76,10 +76,6 @@ export default async function Accounts() {
             <div><label className="label">Name</label><input name="name" required className="input" placeholder="e.g. Building fund" /></div>
             <div><label className="label">Details</label><input name="details" className="input" placeholder="Bank, branch, account number (optional)" /></div>
           </ActionForm>
-          <p className="mt-4 text-xs text-muted">
-            Accounts already used on a payment can&apos;t be deleted, only switched off, so past records keep their account.
-            The first active account is suggested when recording a payment.
-          </p>
         </section>
       </div>
     </>

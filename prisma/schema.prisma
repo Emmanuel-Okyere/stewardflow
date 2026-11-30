@@ -75,6 +75,7 @@ model User {
   committees      CommitteeMember[]
   plansPrepared   DeptPlan[]          @relation("PlanPreparer")
   reportsPrepared DeptReport[]        @relation("ReportPreparer")
+  savedReports    SavedReport[]       @relation("SavedReports")
 }
 
 /// Church-wide offices: First Elder, Pastor, Treasurer, Clerk, Administrator...
@@ -592,4 +593,15 @@ model PaymentAccount {
   sortOrder Int       @default(0)
   createdAt DateTime  @default(now())
   requests  Request[]
+}
+
+/// A report someone built on the Reports page and saved for everyone with report access to reuse
+model SavedReport {
+  id          String   @id @default(cuid())
+  name        String
+  /// The report's settings as a query string (measure, grouping, period, filters)
+  params      String
+  createdById String
+  createdAt   DateTime @default(now())
+  createdBy   User     @relation("SavedReports", fields: [createdById], references: [id], onDelete: Cascade)
 }
