@@ -5,7 +5,7 @@ import Link from "next/link";
 import { decide } from "@/app/(app)/requests/actions";
 import { Flash } from "./ui";
 import { SubmitButton } from "./SubmitButton";
-import { SettlementFields, type Person } from "./SettlementFields";
+import { SettlementFields, type Account, type Person } from "./SettlementFields";
 
 export function ApprovalPanel({
   requestId, stepName, actionLabel, viewedAt, signatureUrl, settlement,
@@ -15,7 +15,7 @@ export function ApprovalPanel({
   actionLabel: string;
   viewedAt: string;
   signatureUrl: string | null;
-  settlement?: { category: string; declared: number; currency: string; payee: string | null; people?: Person[] } | null;
+  settlement?: { category: string; declared: number; currency: string; payee: string | null; people?: Person[]; accounts?: Account[] } | null;
 }) {
   const [state, action] = useActionState(decide, null);
   const [reviewed, setReviewed] = useState(false);

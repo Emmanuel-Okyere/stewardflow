@@ -86,6 +86,11 @@ export const DEFAULT_COMMITTEES = [
 
 /** Idempotently creates the default offices, committees and request types */
 export async function ensureDefaults() {
+  if ((await db.paymentAccount.count()) === 0) {
+    await db.paymentAccount.createMany({
+      data: ["Main account", "Auxiliary account", "Welfare account"].map((name, sortOrder) => ({ name, sortOrder })),
+    });
+  }
   for (const c of DEFAULT_COMMITTEES) {
     if (!(await db.committee.findFirst({ where: { kind: c.kind } }))) await db.committee.create({ data: c });
   }

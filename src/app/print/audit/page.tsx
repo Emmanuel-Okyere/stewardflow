@@ -31,16 +31,17 @@ export default async function AuditPack({ searchParams }: { searchParams: Promis
   const flaggedIds = new Set(checks.flatMap((c) => c.items.map((i) => i.id)).filter(Boolean) as string[]);
   const rows = parts.has("flagged") ? all.filter((r) => flaggedIds.has(r.id)) : all;
   const totals = auditTotals(rows);
-  const [typeName, deptName] = await Promise.all([
+  const [typeName, deptName, accountName] = await Promise.all([
     f.type ? db.requestType.findUnique({ where: { key: f.type }, select: { name: true } }) : null,
     f.dept ? db.department.findUnique({ where: { id: f.dept }, select: { name: true } }) : null,
+    f.account ? db.paymentAccount.findUnique({ where: { id: f.account }, select: { name: true } }) : null,
   ]);
   const formOrg = { name: org.name, letterhead: org.letterhead, logoKey: org.logoKey, currency: org.currency };
   const scope = [
     `${BASIS_LABEL[f.basis]}: ${date(f.from)} to ${date(f.to)}`,
     STATUS_OPTIONS.find(([v]) => v === f.status)?.[1],
     f.kind === "EXPENSE" ? "Expenses only" : f.kind === "INCOME" ? "Income only" : "Expenses and income",
-    typeName?.name, deptName?.name,
+    typeName?.name, deptName?.name, accountName ? `Account: ${accountName.name}` : null,
     parts.has("flagged") ? "Only requests flagged by the checks" : null,
   ].filter(Boolean);
   const flagged = checks.filter((c) => c.items.length);
@@ -95,6 +96,15 @@ export default async function AuditPack({ searchParams }: { searchParams: Promis
           <Breakdown title="By department" rows={totals.byDepartment.map(([k, g]) => [k, g.count, g.expense, g.income])} fmt={fmt} />
           <div className="space-y-5">
             <Breakdown title="By type" rows={totals.byType.map(([k, g]) => [k, g.count, g.expense, g.income])} fmt={fmt} />
+            {totals.byAccount.length > 0 && (
+              <table className="w-full">
+                <caption className="mb-1 text-left text-[11px] font-bold uppercase tracking-wider text-muted">By account</caption>
+                <thead><tr className="text-left text-[10px] text-muted"><th className="font-semibold">Account</th><th className="text-right font-semibold">Paid out</th><th className="text-right font-semibold">Received</th></tr></thead>
+                <tbody className="divide-y divide-line">
+                  {totals.byAccount.map(([n, a]) => <tr key={n}><td className="py-1">{n}</td><td className="py-1 text-right">{a.out ? fmt(a.out) : "—"}</td><td className="py-1 text-right">{a.in ? fmt(a.in) : "—"}</td></tr>)}
+                </tbody>
+              </table>
+            )}
             {totals.byMethod.length > 0 && (
               <table className="w-full">
                 <caption className="mb-1 text-left text-[11px] font-bold uppercase tracking-wider text-muted">By payment method</caption>
@@ -156,7 +166,7 @@ export default async function AuditPack({ searchParams }: { searchParams: Promis
                     <td className="whitespace-nowrap pr-2 text-right font-semibold">{income ? "+" : ""}{fmt(r.amount)}</td>
                     <td className="pr-2">{STATUS_TEXT[r.status] ?? r.status}</td>
                     <td className="whitespace-nowrap pr-2 font-mono">{[r.docNo, r.certNo].filter(Boolean).join(" ") || "—"}</td>
-                    <td>{r.settleMethod ? `${fmt(r.settleAmount ?? r.amount)} ${r.settleMethod}${r.settleRef ? ` ${r.settleRef}` : ""}, ${date(r.settleDate)}` : "—"}</td>
+                    <td>{r.settleMethod ? `${fmt(r.settleAmount ?? r.amount)} ${r.settleMethod}${r.settleRef ? ` ${r.settleRef}` : ""}, ${date(r.settleDate)}${r.settleAccount ? ` (${r.settleAccount.name})` : ""}` : "—"}</td>
                   </tr>
                 );
               })}

@@ -131,6 +131,7 @@ export async function submitRequest(requestId: string, userId: string) {
         settleAmount: null,
         settleDate: null,
         settleParty: null,
+        settleAccountId: null,
         settledById: null,
         settledAt: null,
       },
@@ -304,9 +305,20 @@ export type Settlement = {
   date?: string | null;
   party?: string | null;
   paidTo?: string | null;
+  accountId?: string | null;
 };
 
 /** Validates payment (expense) or receipt (income) details and returns the fields to save */
+/** The chosen account, checked against the active accounts (required once any exist) */
+async function settlementAccount(tx: Tx, category: string, s: Settlement | undefined, keepId?: string | null) {
+  // active accounts, plus the one already on the payment (so a switched-off account can stay when correcting)
+  const active = await tx.paymentAccount.findMany({ where: { OR: [{ isActive: true }, ...(keepId ? [{ id: keepId }] : [])] }, select: { id: true, name: true } });
+  if (!active.length) return { settleAccountId: null, accountName: null };
+  const chosen = active.find((a) => a.id === s?.accountId);
+  if (!chosen) throw new Error(category === "INCOME" ? "Choose the account the money went into" : "Choose the account it was paid from");
+  return { settleAccountId: chosen.id, accountName: chosen.name };
+}
+
 function settlementData(category: string, s: Settlement | undefined, declared: number, userId: string) {
   const method = s?.method?.trim() ?? "";
   const ref = s?.ref?.trim() || null;
@@ -365,7 +377,8 @@ export async function actOnRequest(
     const status = decision === "APPROVE" ? "APPROVED" : decision === "REJECT" ? "REJECTED" : "RETURNED";
     if (decision === "APPROVE" && appr.capturesSettlement) {
       const data = settlementData(req.type.category, settlement, req.amount, userId);
-      await tx.request.update({ where: { id: requestId }, data });
+      const { settleAccountId, accountName } = await settlementAccount(tx, req.type.category, settlement);
+      await tx.request.update({ where: { id: requestId }, data: { ...data, settleAccountId } });
       const diff = req.type.category === "INCOME" && Math.abs(data.settleAmount - req.amount) >= 0.01;
       await tx.activity.create({
         data: {
@@ -374,8 +387,8 @@ export async function actOnRequest(
           action: "EDITED",
           note:
             req.type.category === "INCOME"
-              ? `Receipt recorded: ${money(data.settleAmount, req.currency)} by ${data.settleMethod}${data.settleRef ? ` (${data.settleRef})` : ""}${diff ? ` · declared ${money(req.amount, req.currency)}` : ""}`
-              : `Payment recorded: ${data.settleMethod}${data.settleRef ? ` ${data.settleRef}` : ""}${data.settleParty ? ` · received by ${data.settleParty}` : ""}`,
+              ? `Receipt recorded: ${money(data.settleAmount, req.currency)} by ${data.settleMethod}${data.settleRef ? ` (${data.settleRef})` : ""}${accountName ? ` into ${accountName}` : ""}${diff ? ` · declared ${money(req.amount, req.currency)}` : ""}`
+              : `Payment recorded: ${data.settleMethod}${data.settleRef ? ` ${data.settleRef}` : ""}${accountName ? ` from ${accountName}` : ""}${data.settleParty ? ` · received by ${data.settleParty}` : ""}`,
         },
       });
     }
@@ -426,9 +439,50 @@ export async function recordPayment(requestId: string, userId: string, settlemen
     if (req.status !== "APPROVED" || req.type.category !== "EXPENSE") throw new Error("Only approved expenses can be paid");
     if (req.settledAt) throw new Error("Payment has already been recorded");
     const data = settlementData("EXPENSE", settlement, req.amount, userId);
-    await tx.request.update({ where: { id: requestId }, data });
+    const { settleAccountId, accountName } = await settlementAccount(tx, "EXPENSE", settlement);
+    await tx.request.update({ where: { id: requestId }, data: { ...data, settleAccountId } });
     await tx.activity.create({
-      data: { requestId, userId, action: "EDITED", note: `Payment recorded: ${data.settleMethod}${data.settleRef ? ` ${data.settleRef}` : ""}` },
+      data: { requestId, userId, action: "EDITED", note: `Payment recorded: ${data.settleMethod}${data.settleRef ? ` ${data.settleRef}` : ""}${accountName ? ` from ${accountName}` : ""}` },
+    });
+  }, TX);
+}
+
+/**
+ * Treasury corrects a payment/receipt already recorded. A reason is required and every change is kept
+ * in the request's history ("was → now") so the audit trail shows what was altered, by whom and why.
+ */
+export async function editPayment(requestId: string, userId: string, settlement: Settlement, reason: string) {
+  if (!reason.trim()) throw new Error("Say why the payment details are being changed");
+  await db.$transaction(async (tx) => {
+    const req = await tx.request.findUniqueOrThrow({ where: { id: requestId }, include: { type: true, settleAccount: true } });
+    if (!req.settledAt) throw new Error("No payment has been recorded yet");
+    const category = req.type.category;
+    const data = settlementData(category, settlement, req.amount, userId);
+    const { settleAccountId, accountName } = await settlementAccount(tx, category, settlement, req.settleAccountId);
+
+    const d = (v: Date | null) => (v ? v.toISOString().slice(0, 10) : "—");
+    const fields: [string, string, string][] = [
+      ["Method", req.settleMethod ?? "—", data.settleMethod],
+      [req.settleMethod === "Cheque" || data.settleMethod === "Cheque" ? "Cheque/ref." : "Reference", req.settleRef ?? "—", data.settleRef ?? "—"],
+      ["Account", req.settleAccount?.name ?? "—", accountName ?? "—"],
+      ["Date", d(req.settleDate), d(data.settleDate)],
+      [category === "INCOME" ? "Handed in by" : "Received by", req.settleParty ?? "—", data.settleParty ?? "—"],
+      ...(category === "INCOME" ? ([["Amount received", money(req.settleAmount ?? req.amount, req.currency), money(data.settleAmount, req.currency)]] as [string, string, string][]) : []),
+    ];
+    const changes = fields.filter(([, was, now]) => was !== now);
+    if (!changes.length) throw new Error("Nothing was changed");
+
+    // keep who first recorded it; the history records who made the change
+    const { settledById: _first, settledAt: _at, ...rest } = data;
+    void _first; void _at;
+    await tx.request.update({ where: { id: requestId }, data: { ...rest, settleAccountId } });
+    await tx.activity.create({
+      data: {
+        requestId,
+        userId,
+        action: "PAYMENT_EDITED",
+        note: `${changes.map(([label, was, now]) => `${label}: ${was} → ${now}`).join("; ")}. Reason: ${reason.trim()}`,
+      },
     });
   }, TX);
 }

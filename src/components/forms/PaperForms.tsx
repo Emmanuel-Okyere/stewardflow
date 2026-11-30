@@ -242,6 +242,7 @@ export function PaymentVoucher({ r, org, kind }: { r: PrintRequest; org: FormOrg
       ? `Cheque No. ${r.settleRef}`
       : `${r.settleMethod}${r.settleRef ? ` – Ref. ${r.settleRef}` : ""}`
     : kind === "SDA" ? "To be entered by the Treasurer" : "";
+  const methodLine = r.settleAccount && r.settleMethod ? `${method} (from ${r.settleAccount.name})` : method;
   return (
     <Sheet status={r.status}>
       <div className="flex items-end justify-between">
@@ -259,7 +260,7 @@ export function PaymentVoucher({ r, org, kind }: { r: PrintRequest; org: FormOrg
 
       <Row label="Amount :">{cedis(r.amount, r.currency)}</Row>
       <Row label="The Sum Of:">{amountInWords(r.amount, r.currency)}</Row>
-      <Row label="Payment Method:.">{method}</Row>
+      <Row label="Payment Method:.">{methodLine}</Row>
       <Row label="Amount Paid to:">{r.payee ?? r.requester.name}</Row>
       <Row label="On Account Of:">{[r.title, `(${r.refNo})`].join(" ")}</Row>
 

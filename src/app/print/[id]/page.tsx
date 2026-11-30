@@ -26,6 +26,7 @@ export default async function PrintPage({ params, searchParams }: { params: Prom
       lineItems: { orderBy: { sortOrder: "asc" } },
       approvals: { orderBy: { order: "asc" }, include: { actedBy: true } },
       attachments: true,
+      settleAccount: true,
     },
   });
 

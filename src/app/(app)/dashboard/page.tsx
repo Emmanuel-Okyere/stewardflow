@@ -13,6 +13,7 @@ export const metadata = { title: "Dashboard" };
 const ACTION_TEXT: Record<string, string> = {
   SUBMITTED: "submitted", APPROVED: "approved", REJECTED: "declined", RETURNED: "returned",
   VIEWED: "viewed", COMMENT: "commented on", COMPLETED: "completed", CANCELLED: "cancelled",
+  PAYMENT_EDITED: "changed the payment details of",
 };
 
 export default async function Dashboard() {

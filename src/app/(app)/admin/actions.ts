@@ -409,3 +409,51 @@ export async function retryMessages(fd: FormData) {
   await retryOutbox(fd.get("failed") === "1");
   done();
 }
+
+/* ------------------------- Payment accounts ------------------------- */
+
+export async function saveAccount(_: R, fd: FormData): Promise<R> {
+  await requireAdmin();
+  const id = s(fd, "id");
+  const name = s(fd, "name").slice(0, 80);
+  if (!name) return { error: "Give the account a name" };
+  const clash = await db.paymentAccount.findFirst({ where: { name: { equals: name, mode: "insensitive" }, id: id ? { not: id } : undefined } }).catch(() =>
+    db.paymentAccount.findFirst({ where: { name, id: id ? { not: id } : undefined } }), // SQLite has no "insensitive" mode
+  );
+  if (clash) return { error: `There is already an account called "${clash.name}"` };
+  const data = { name, details: s(fd, "details").slice(0, 200) || null };
+  if (id) await db.paymentAccount.update({ where: { id }, data });
+  else await db.paymentAccount.create({ data: { ...data, sortOrder: (await db.paymentAccount.count()) } });
+  done();
+  return { ok: id ? "Account saved" : `${name} added` };
+}
+
+/** Switch an account off (kept on past payments) or back on */
+export async function toggleAccount(fd: FormData) {
+  await requireAdmin();
+  const a = await db.paymentAccount.findUnique({ where: { id: s(fd, "id") } });
+  if (!a) return;
+  await db.paymentAccount.update({ where: { id: a.id }, data: { isActive: !a.isActive } });
+  done();
+}
+
+/** Only accounts never used on a payment can be deleted; used ones are switched off instead */
+export async function deleteAccount(fd: FormData) {
+  await requireAdmin();
+  const a = await db.paymentAccount.findUnique({ where: { id: s(fd, "id") }, include: { _count: { select: { requests: true } } } });
+  if (!a) return;
+  if (a._count.requests) await db.paymentAccount.update({ where: { id: a.id }, data: { isActive: false } });
+  else await db.paymentAccount.delete({ where: { id: a.id } });
+  done();
+}
+
+export async function moveAccount(fd: FormData) {
+  await requireAdmin();
+  const list = await db.paymentAccount.findMany({ orderBy: [{ sortOrder: "asc" }, { name: "asc" }] });
+  const i = list.findIndex((a) => a.id === s(fd, "id"));
+  const j = i + (s(fd, "dir") === "up" ? -1 : 1);
+  if (i < 0 || j < 0 || j >= list.length) return;
+  [list[i], list[j]] = [list[j]!, list[i]!];
+  await db.$transaction(list.map((a, n) => db.paymentAccount.update({ where: { id: a.id }, data: { sortOrder: n } })));
+  done();
+}

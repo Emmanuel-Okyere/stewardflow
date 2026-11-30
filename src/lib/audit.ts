@@ -14,6 +14,7 @@ export type AuditFilters = {
   kind: "" | "EXPENSE" | "INCOME";
   type: string;
   dept: string;
+  account: string;
 };
 
 export const BASIS_LABEL: Record<AuditFilters["basis"], string> = {
@@ -47,6 +48,7 @@ export function parseFilters(sp: Record<string, string | undefined>): AuditFilte
     kind: sp.kind === "EXPENSE" || sp.kind === "INCOME" ? sp.kind : "",
     type: sp.type ?? "",
     dept: sp.dept ?? "",
+    account: sp.account ?? "",
   };
 }
 
@@ -90,6 +92,7 @@ export function auditWhere(f: AuditFilters): Prisma.RequestWhereInput {
       f.kind ? { type: { category: f.kind } } : {},
       f.type ? { type: { key: f.type } } : {},
       f.dept ? { departmentId: f.dept } : {},
+      f.account ? { settleAccountId: f.account } : {},
     ],
   };
 }
@@ -101,6 +104,7 @@ const include = {
   lineItems: { orderBy: { sortOrder: "asc" } },
   approvals: { orderBy: { order: "asc" }, include: { actedBy: true } },
   attachments: true,
+  settleAccount: true,
 } satisfies Prisma.RequestInclude;
 
 export type AuditRequest = Prisma.RequestGetPayload<{ include: typeof include }>;
@@ -138,6 +142,15 @@ export function auditTotals(rows: AuditRequest[]) {
   };
   const methods = new Map<string, number>();
   for (const r of [...paid, ...received]) methods.set(r.settleMethod ?? "Not recorded", (methods.get(r.settleMethod ?? "Not recorded") ?? 0) + (r.settleAmount ?? r.amount));
+  // money out and in per church account
+  const accounts = new Map<string, { out: number; in: number }>();
+  for (const r of [...paid, ...received]) {
+    const k = r.settleAccount?.name ?? "No account recorded";
+    const a = accounts.get(k) ?? { out: 0, in: 0 };
+    if (r.type.category === "INCOME") a.in += r.settleAmount ?? r.amount;
+    else a.out += r.settleAmount ?? r.amount;
+    accounts.set(k, a);
+  }
 
   return {
     count: rows.length,
@@ -151,6 +164,7 @@ export function auditTotals(rows: AuditRequest[]) {
     byDepartment: group((r) => r.department.name),
     byType: group((r) => r.type.name),
     byMethod: [...methods.entries()].sort((a, b) => b[1] - a[1]),
+    byAccount: [...accounts.entries()].sort((a, b) => b[1].out + b[1].in - (a[1].out + a[1].in)),
   };
 }
 
@@ -198,6 +212,18 @@ export async function auditChecks(rows: AuditRequest[], f: AuditFilters, t: Thre
       for (const a of r.approvals.filter((x) => x.status === "APPROVED" && x.actedById)) seen.set(a.actedBy!.name, [...(seen.get(a.actedBy!.name) ?? []), a.name]);
       return [...seen.entries()].filter(([, steps]) => steps.length > 1).map(([name, steps]) => ({ id: r.id, ref: r.refNo, note: `${name}: ${steps.join(" and ")}` }));
     }),
+  );
+  const edits = rows.length
+    ? await db.activity.findMany({
+        where: { requestId: { in: rows.map((r) => r.id) }, action: "PAYMENT_EDITED" },
+        include: { user: { select: { name: true } } },
+        orderBy: { createdAt: "asc" },
+      })
+    : [];
+  const refOf = new Map(rows.map((r) => [r.id, r.refNo]));
+  add(
+    { key: "payment-edited", title: "Payment details changed after they were recorded", why: "Each change, who made it and the reason are in the request's history. Confirm against the bank or cash book.", level: "medium" },
+    edits.map((e) => ({ id: e.requestId, ref: refOf.get(e.requestId) ?? "", note: `${e.user?.name ?? "Someone"}, ${e.createdAt.toISOString().slice(0, 10)}: ${e.note ?? ""}` })),
   );
   add(
     { key: "slow", title: "Took more than two weeks to approve", why: "Long delays can mean money was spent before approval.", level: "info" },

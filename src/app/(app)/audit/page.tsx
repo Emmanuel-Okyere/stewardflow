@@ -34,10 +34,11 @@ export default async function AuditPage({ searchParams }: { searchParams: Promis
   const fmt = (n: number) => money(n, org.currency);
   const t = { voucherLimit: org.voucherLimit, sdaThreshold: org.sdaThreshold };
 
-  const [rows, types, depts] = await Promise.all([
+  const [rows, types, depts, accounts] = await Promise.all([
     loadAuditRequests(f),
     db.requestType.findMany({ orderBy: { sortOrder: "asc" }, select: { key: true, name: true } }),
     db.department.findMany({ orderBy: { name: "asc" }, select: { id: true, name: true } }),
+    db.paymentAccount.findMany({ orderBy: [{ sortOrder: "asc" }, { name: "asc" }], select: { id: true, name: true } }),
   ]);
   const totals = auditTotals(rows);
   const checks = await auditChecks(rows, f, t, fmt);
@@ -104,7 +105,15 @@ export default async function AuditPage({ searchParams }: { searchParams: Promis
           <div className="text-xs font-semibold text-muted">Type
             <div className="mt-1"><SearchSelect name="type" defaultValue={f.type} className="input"><option value="">All types</option>{types.map((x) => <option key={x.key} value={x.key}>{x.name}</option>)}</SearchSelect></div>
           </div>
-          <div className="text-xs font-semibold text-muted sm:col-span-2">Department
+          {accounts.length > 0 && (
+            <label className="text-xs font-semibold text-muted">Account
+              <select name="account" defaultValue={f.account} className="input mt-1">
+                <option value="">All accounts</option>
+                {accounts.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
+              </select>
+            </label>
+          )}
+          <div className={`text-xs font-semibold text-muted ${accounts.length ? "" : "sm:col-span-2"}`}>Department
             <div className="mt-1"><SearchSelect name="dept" defaultValue={f.dept} className="input"><option value="">All departments</option>{depts.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}</SearchSelect></div>
           </div>
         </LiveFilterForm>
@@ -154,6 +163,19 @@ export default async function AuditPage({ searchParams }: { searchParams: Promis
             <button className="btn-primary w-full" disabled={!rows.length}><Printer size={16} /> Open print pack</button>
             <p className="text-center text-xs text-muted">About {plural(pagesEstimate, "page")} with everything ticked. Choose &ldquo;Save as PDF&rdquo; to keep a copy.</p>
           </form>
+          {totals.byAccount.length > 0 && (
+            <div className="mt-5 border-t border-line pt-4">
+              <h3 className="mb-2 text-xs font-bold uppercase tracking-wider text-muted">By account</h3>
+              <table className="w-full text-sm">
+                <thead><tr className="text-left text-[11px] text-muted"><th className="font-semibold">Account</th><th className="text-right font-semibold">Paid out</th><th className="text-right font-semibold">Received</th></tr></thead>
+                <tbody className="divide-y divide-line">
+                  {totals.byAccount.map(([name, a]) => (
+                    <tr key={name}><td className="py-1.5 pr-2">{name}</td><td className="py-1.5 text-right">{a.out ? fmt(a.out) : "—"}</td><td className="py-1.5 text-right text-emerald-700">{a.in ? fmt(a.in) : "—"}</td></tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
         </section>
       </div>
 
@@ -197,7 +219,7 @@ export default async function AuditPage({ searchParams }: { searchParams: Promis
                       <td className="px-3 py-3"><StatusBadge status={r.status} /></td>
                       <td className="whitespace-nowrap px-3 py-3 font-mono text-xs text-muted">{[r.docNo, r.certNo].filter(Boolean).join(" ") || "—"}</td>
                       <td className="px-4 py-3 text-xs text-muted">
-                        {r.settleMethod ? <>{fmt(r.settleAmount ?? r.amount)} · {r.settleMethod}{r.settleRef ? ` ${r.settleRef}` : ""}<br />{date(r.settleDate)}</> : "—"}
+                        {r.settleMethod ? <>{fmt(r.settleAmount ?? r.amount)} · {r.settleMethod}{r.settleRef ? ` ${r.settleRef}` : ""}<br />{date(r.settleDate)}{r.settleAccount ? ` · ${r.settleAccount.name}` : ""}</> : "—"}
                       </td>
                     </RowLink>
                   );

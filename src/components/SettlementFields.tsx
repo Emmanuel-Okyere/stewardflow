@@ -4,15 +4,18 @@ import { PAYMENT_METHODS, RECEIPT_METHODS } from "@/lib/documents";
 import { SearchSelect } from "./SearchSelect";
 
 export type Person = { name: string; treasury: boolean };
+export type Account = { id: string; name: string; details: string | null };
+/** Values already recorded, when the treasurer is correcting a payment */
+export type SettlementInitial = { method: string | null; ref: string | null; amount: number | null; date: string | null; party: string | null; accountId: string | null };
 
 /** Payment (expense) or receipt (income) details the treasurer fills in */
 export function SettlementFields({
-  category, declared, currency, payee, people = [],
-}: { category: string; declared: number; currency: string; payee: string | null; people?: Person[] }) {
+  category, declared, currency, payee, people = [], accounts = [], initial,
+}: { category: string; declared: number; currency: string; payee: string | null; people?: Person[]; accounts?: Account[]; initial?: SettlementInitial }) {
   const income = category === "INCOME";
-  const [method, setMethod] = useState<string>(income ? "Cash" : "Cheque");
-  const [amount, setAmount] = useState(String(declared));
-  const today = new Date().toISOString().slice(0, 10);
+  const [method, setMethod] = useState<string>(initial?.method ?? (income ? "Cash" : "Cheque"));
+  const [amount, setAmount] = useState(String(initial?.amount ?? declared));
+  const today = initial?.date ?? new Date().toISOString().slice(0, 10);
   const diff = income && Math.abs((Number(amount) || 0) - declared) >= 0.01;
   const fmt = (n: number) => new Intl.NumberFormat("en-GH", { style: "currency", currency }).format(n);
   const refLabel = method === "Cheque" ? "Cheque no." : method === "Cash" ? "Reference (optional)" : "Transaction ref.";
@@ -29,6 +32,14 @@ export function SettlementFields({
           {diff && <p className="mt-1 text-xs font-medium text-amber-700">Declared {fmt(declared)}. The difference will be noted.</p>}
         </div>
       )}
+      {accounts.length > 0 && (
+        <div>
+          <label className="label">{income ? "Paid into" : "Paid from"}</label>
+          <select name="settleAccountId" required defaultValue={accounts.some((a) => a.id === initial?.accountId) ? initial!.accountId! : accounts[0]!.id} className="input">
+            {accounts.map((a) => <option key={a.id} value={a.id}>{a.details ? `${a.name} (${a.details})` : a.name}</option>)}
+          </select>
+        </div>
+      )}
       <div className="grid grid-cols-2 gap-2">
         <div>
           <label className="label">{income ? "Received via" : "Method"}</label>
@@ -43,16 +54,16 @@ export function SettlementFields({
       </div>
       <div>
         <label className="label">{refLabel}</label>
-        <input name="settleRef" required={!income && method !== "Cash"} className="input" />
+        <input name="settleRef" required={!income && method !== "Cash"} defaultValue={initial?.ref ?? ""} className="input" />
       </div>
       {!income && (
         <>
           <div>
             <label className="label">Received by</label>
             {people.length ? (
-              <PeopleSelect name="settleParty" people={people} defaultValue={payee ?? ""} first={payee} />
+              <PeopleSelect name="settleParty" people={people} defaultValue={initial ? initial.party ?? payee ?? "" : payee ?? ""} first={payee} />
             ) : (
-              <input name="settleParty" className="input" placeholder={`Leave blank if ${payee ?? "the requester"} collects it`} />
+              <input name="settleParty" defaultValue={initial?.party ?? ""} className="input" placeholder={`Leave blank if ${payee ?? "the requester"} collects it`} />
             )}
           </div>
         </>
@@ -61,9 +72,9 @@ export function SettlementFields({
         <div>
           <label className="label">Handed in by</label>
           {people.length ? (
-            <PeopleSelect name="settleParty" people={people} defaultValue="" blank="— Not recorded —" />
+            <PeopleSelect name="settleParty" people={people} defaultValue={initial?.party ?? ""} blank="— Not recorded —" />
           ) : (
-            <input name="settleParty" className="input" placeholder="Optional" />
+            <input name="settleParty" defaultValue={initial?.party ?? ""} className="input" placeholder="Optional" />
           )}
         </div>
       )}

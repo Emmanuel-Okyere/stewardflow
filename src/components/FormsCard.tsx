@@ -3,19 +3,22 @@ import { FileText, Printer, Banknote, HandCoins } from "lucide-react";
 import { bandLabel, DOC_INFO, docNumber, requestDocs, type DocKind } from "@/lib/documents";
 import { date, money } from "@/lib/format";
 import { RecordPaymentForm } from "./RecordPaymentForm";
-import type { Person } from "./SettlementFields";
+import { EditPaymentForm } from "./EditPaymentForm";
+import type { Account, Person } from "./SettlementFields";
 
 type R = {
   id: string; status: string; amount: number; currency: string; payee: string | null;
   docKind: string | null; docNo: string | null; certNo: string | null; refNo: string;
   settleMethod: string | null; settleRef: string | null; settleAmount: number | null; settleDate: Date | null; settleParty: string | null;
+  settleAccount?: { name: string } | null;
+  settleAccountId?: string | null;
   type: { category: string };
 };
 
 /** Which paper forms apply to this request and the treasury's payment/receipt record */
 export function FormsCard({
-  r, thresholds, canRecordPayment, settledBy, payeeName, people = [],
-}: { r: R; thresholds: { voucherLimit: number; sdaThreshold: number }; canRecordPayment: boolean; settledBy?: string | null; payeeName?: string; people?: Person[] }) {
+  r, thresholds, canRecordPayment, settledBy, payeeName, people = [], accounts = [], canEditPayment = false,
+}: { r: R; thresholds: { voucherLimit: number; sdaThreshold: number }; canRecordPayment: boolean; settledBy?: string | null; payeeName?: string; people?: Person[]; accounts?: Account[]; canEditPayment?: boolean }) {
   const docs: DocKind[] = requestDocs(r, thresholds);
   const income = r.type.category === "INCOME";
   const fmt = (n: number) => money(n, r.currency);
@@ -55,6 +58,7 @@ export function FormsCard({
           <dl className="grid grid-cols-2 gap-x-4 gap-y-2 text-sm">
             <div><dt className="text-xs text-muted">{income ? "Received" : "Paid"}</dt><dd className="font-bold">{fmt(r.settleAmount ?? r.amount)}</dd></div>
             <div><dt className="text-xs text-muted">Method</dt><dd className="font-semibold">{r.settleMethod}</dd></div>
+            {r.settleAccount && <div><dt className="text-xs text-muted">{income ? "Paid into" : "Paid from"}</dt><dd className="font-semibold">{r.settleAccount.name}</dd></div>}
             {r.settleRef && <div><dt className="text-xs text-muted">{r.settleMethod === "Cheque" ? "Cheque no." : "Reference"}</dt><dd className="font-semibold">{r.settleRef}</dd></div>}
             <div><dt className="text-xs text-muted">Date</dt><dd className="font-semibold">{date(r.settleDate)}</dd></div>
             {r.settleParty && <div><dt className="text-xs text-muted">{income ? "Handed in by" : "Received by"}</dt><dd className="font-semibold">{r.settleParty}</dd></div>}
@@ -65,11 +69,26 @@ export function FormsCard({
               Declared {fmt(r.amount)} · received {fmt(r.settleAmount)} ({r.settleAmount > r.amount ? "+" : ""}{fmt(r.settleAmount - r.amount)})
             </p>
           )}
+          {canEditPayment && (
+            <EditPaymentForm
+              requestId={r.id}
+              category={r.type.category}
+              declared={r.amount}
+              currency={r.currency}
+              payee={payeeName ?? r.payee}
+              people={people}
+              accounts={accounts}
+              initial={{
+                method: r.settleMethod, ref: r.settleRef, amount: r.settleAmount, party: r.settleParty, accountId: r.settleAccountId ?? null,
+                date: r.settleDate ? r.settleDate.toISOString().slice(0, 10) : null,
+              }}
+            />
+          )}
         </div>
       ) : (
         canRecordPayment && (
           <div className={docs.length ? "mt-4" : ""}>
-            <RecordPaymentForm requestId={r.id} amount={r.amount} currency={r.currency} payee={payeeName ?? r.payee} people={people} />
+            <RecordPaymentForm requestId={r.id} amount={r.amount} currency={r.currency} payee={payeeName ?? r.payee} people={people} accounts={accounts} />
           </div>
         )
       )}

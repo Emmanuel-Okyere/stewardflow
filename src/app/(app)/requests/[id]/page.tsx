@@ -20,7 +20,7 @@ export const metadata = { title: "Request" };
 const VERB: Record<string, string> = {
   CREATED: "created the request", SUBMITTED: "submitted for approval", VIEWED: "viewed the request", APPROVED: "approved",
   REJECTED: "declined", RETURNED: "returned for changes", SKIPPED: "step skipped", COMMENT: "commented", CANCELLED: "cancelled the request",
-  COMPLETED: "request fully approved", EDITED: "updated the request",
+  COMPLETED: "request fully approved", EDITED: "updated the request", PAYMENT_EDITED: "changed the payment details",
 };
 
 export default async function RequestPage({ params }: { params: Promise<{ id: string }> }) {
@@ -42,6 +42,7 @@ export default async function RequestPage({ params }: { params: Promise<{ id: st
       approvals: { orderBy: { order: "asc" }, include: { actedBy: true, candidates: { include: { user: true } } } },
       activities: { where: { action: { not: "ESCALATED" } }, orderBy: { createdAt: "asc" }, include: { user: true } },
       views: { include: { user: true }, orderBy: { firstViewedAt: "asc" } },
+      settleAccount: true,
     },
   });
 
@@ -54,6 +55,13 @@ export default async function RequestPage({ params }: { params: Promise<{ id: st
   const org = await requireOrg();
   const settledBy = r.settledById ? (await db.user.findUnique({ where: { id: r.settledById }, select: { name: true } }))?.name : null;
   const isTreasury = user.isAdmin || user.roleKeys.some((k) => ["TREASURER", "ASST_TREASURER"].includes(k));
+  // active accounts, plus the one already on a payment being corrected
+  const loadAccounts = (keepId: string | null) =>
+    db.paymentAccount.findMany({
+      where: { OR: [{ isActive: true }, ...(keepId ? [{ id: keepId }] : [])] },
+      orderBy: [{ sortOrder: "asc" }, { name: "asc" }],
+      select: { id: true, name: true, details: true },
+    });
   // members for "Received by" / "Handed in by": treasury team first
   const loadPeople = async () =>
     (await db.user.findMany({
@@ -254,7 +262,7 @@ export default async function RequestPage({ params }: { params: Promise<{ id: st
               signatureUrl={fileUrl(user.signatureKey)}
               settlement={
                 pending.capturesSettlement
-                  ? { category: r.type.category, declared: r.amount, currency: r.currency, payee: r.payee ?? r.requester.name, people: await loadPeople() }
+                  ? { category: r.type.category, declared: r.amount, currency: r.currency, payee: r.payee ?? r.requester.name, people: await loadPeople(), accounts: await loadAccounts(null) }
                   : null
               }
             />
@@ -275,7 +283,9 @@ export default async function RequestPage({ params }: { params: Promise<{ id: st
               canRecordPayment={isTreasury && r.status === "APPROVED" && r.type.category === "EXPENSE"}
               settledBy={settledBy}
               payeeName={r.payee ?? r.requester.name}
-              people={isTreasury && r.status === "APPROVED" && r.type.category === "EXPENSE" && !r.settleMethod ? await loadPeople() : []}
+              people={isTreasury && (r.settledAt || (r.status === "APPROVED" && r.type.category === "EXPENSE")) ? await loadPeople() : []}
+              accounts={isTreasury && (r.settledAt || (r.status === "APPROVED" && r.type.category === "EXPENSE")) ? await loadAccounts(r.settleAccountId) : []}
+              canEditPayment={isTreasury && !!r.settledAt}
             />
           )}
 
@@ -285,12 +295,14 @@ export default async function RequestPage({ params }: { params: Promise<{ id: st
               {r.activities.map((a) => (
                 <li key={a.id} className="relative">
                   <span className={`absolute -left-[27px] top-1 h-3 w-3 rounded-full ring-4 ring-white ${
-                    a.action === "APPROVED" || a.action === "COMPLETED" ? "bg-emerald-500" : a.action === "REJECTED" ? "bg-rose-500" : a.action === "RETURNED" ? "bg-sky-500" : a.action === "VIEWED" ? "bg-slate-300" : "bg-brand-500"
+                    a.action === "APPROVED" || a.action === "COMPLETED" ? "bg-emerald-500" : a.action === "REJECTED" ? "bg-rose-500" : a.action === "RETURNED" ? "bg-sky-500" : a.action === "VIEWED" ? "bg-slate-300" : a.action === "PAYMENT_EDITED" ? "bg-amber-500" : "bg-brand-500"
                   }`} />
                   <p className="text-sm">
                     <b>{a.user?.name ?? "System"}</b> <span className="text-muted">{VERB[a.action] ?? a.action}</span>
                   </p>
-                  {a.note && <p className={`mt-1 text-sm ${a.action === "COMMENT" ? "rounded-xl bg-canvas p-2.5" : "text-muted"}`}>{a.note}</p>}
+                  {a.note && a.action === "PAYMENT_EDITED" ? (
+                    <PaymentChange note={a.note} />
+                  ) : a.note && <p className={`mt-1 text-sm ${a.action === "COMMENT" ? "rounded-xl bg-canvas p-2.5" : "text-muted"}`}>{a.note}</p>}
                   <p className="text-[11px] text-muted/80" title={date(a.createdAt, true)}>{ago(a.createdAt)}</p>
                 </li>
               ))}
@@ -330,6 +342,31 @@ function SigBox({ url, name, role, at }: { url: string | null; name: string; rol
         <p className="truncate text-[11px] text-muted">{role}</p>
         <p className="text-[10px] text-muted/80">{date(at)}</p>
       </div>
+    </div>
+  );
+}
+
+/** "Method: Cheque → Bank Transfer; Account: Main → Welfare. Reason: …" shown as a small before/after table */
+function PaymentChange({ note }: { note: string }) {
+  const [changes, reason] = note.split(". Reason: ");
+  return (
+    <div className="mt-1 rounded-xl bg-amber-50/70 p-2.5 text-sm ring-1 ring-amber-200/70">
+      <table className="w-full text-xs">
+        <tbody>
+          {(changes ?? "").split("; ").map((c) => {
+            const [label, rest = ""] = c.split(": ");
+            const [was, now] = rest.split(" → ");
+            return (
+              <tr key={c} className="align-top">
+                <td className="py-0.5 pr-2 font-semibold text-muted">{label}</td>
+                <td className="py-0.5 pr-2 text-muted line-through decoration-rose-400">{was}</td>
+                <td className="py-0.5 font-semibold text-ink">{now}</td>
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+      {reason && <p className="mt-1.5 text-xs"><span className="font-semibold">Reason:</span> {reason}</p>}
     </div>
   );
 }

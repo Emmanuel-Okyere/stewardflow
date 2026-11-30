@@ -3,7 +3,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
 import {
-  LayoutDashboard, Inbox, FileStack, PlusCircle, Users, Network, Workflow, ShieldCheck, Mail, Settings, FileSearch,
+  LayoutDashboard, Inbox, FileStack, PlusCircle, Users, Network, Workflow, ShieldCheck, Mail, Settings, FileSearch, Landmark,
   LogOut, Menu, X, UserCircle2, CalendarClock, Church, ClipboardList, FileBarChart2, BarChart3, CalendarRange, UsersRound,
 } from "lucide-react";
 import { Logo } from "./Logo";
@@ -42,6 +42,7 @@ export function AppShell({ children, user, org, pendingCount, logout }: Props) {
     { href: "/admin/committees", label: "Committees", Icon: UsersRound },
     { href: "/admin/workflows", label: "Workflows", Icon: Workflow },
     { href: "/admin/roles", label: "Roles & offices", Icon: ShieldCheck },
+    { href: "/admin/accounts", label: "Payment accounts", Icon: Landmark },
     { href: "/admin/outbox", label: "Message outbox", Icon: Mail },
     { href: "/admin/settings", label: "Church settings", Icon: Settings },
   ];

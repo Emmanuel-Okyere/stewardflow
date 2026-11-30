@@ -6,7 +6,7 @@ import { db } from "@/lib/db";
 import { requireUser } from "@/lib/auth";
 import { canViewRequest, creatableTypesWhere } from "@/lib/access";
 import { deleteFile, maxUploadBytes, newKey, putFile } from "@/lib/storage";
-import { actOnRequest, nextRefNo, recordPayment, refreshPendingApprovers, rerouteToCurrentWorkflow, submitRequest, type Decision, type Settlement } from "@/lib/workflow";
+import { actOnRequest, nextRefNo, editPayment, recordPayment, refreshPendingApprovers, rerouteToCurrentWorkflow, submitRequest, type Decision, type Settlement } from "@/lib/workflow";
 import { requireOrg } from "@/lib/org";
 
 const ALLOWED = /^(image\/(png|jpe?g|webp|heic|gif)|application\/pdf|application\/vnd\.openxmlformats-officedocument\.(spreadsheetml\.sheet|wordprocessingml\.document)|application\/msword|application\/vnd\.ms-excel|text\/csv)$/;
@@ -202,7 +202,23 @@ function settlementFrom(fd: FormData): Settlement {
     date: g("settleDate"),
     party: g("settleParty"),
     paidTo: g("paidTo"),
+    accountId: g("settleAccountId"),
   };
+}
+
+/** Treasury corrects a recorded payment or receipt; the change and reason go into the request history */
+export async function editPaymentAction(_: unknown, fd: FormData): Promise<{ error?: string; ok?: string }> {
+  const user = await requireUser();
+  if (!user.isAdmin && !user.roleKeys.some((k) => ["TREASURER", "ASST_TREASURER"].includes(k)))
+    return { error: "Only the treasury can change payment details" };
+  const id = String(fd.get("requestId"));
+  try {
+    await editPayment(id, user.id, settlementFrom(fd), String(fd.get("reason") || ""));
+  } catch (e) {
+    return { error: e instanceof Error ? e.message : "Could not save the changes" };
+  }
+  revalidatePath(`/requests/${id}`);
+  return { ok: "Payment details updated. The change is recorded in the history." };
 }
 
 /** Treasurer records payment details on an approved expense (optional below the SDA threshold) */

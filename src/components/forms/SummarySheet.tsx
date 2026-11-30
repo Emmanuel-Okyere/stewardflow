@@ -11,6 +11,7 @@ export type PrintRequest = Prisma.RequestGetPayload<{
     lineItems: true;
     approvals: { include: { actedBy: true } };
     attachments: true;
+    settleAccount: true;
   };
 }>;
 
@@ -59,6 +60,7 @@ export function SummarySheet({ r, org, user }: { r: PrintRequest; org: Org; user
               <>
                 <Field label={income ? "Amount received" : "Amount paid"} value={money(r.settleAmount ?? r.amount, r.currency)} strong />
                 <Field label={income ? "Received via" : "Paid by"} value={[r.settleMethod, r.settleRef].filter(Boolean).join(" · ")} />
+                {r.settleAccount && <Field label={income ? "Paid into" : "Paid from"} value={r.settleAccount.name} />}
                 <Field label={income ? "Date received" : "Date paid"} value={date(r.settleDate)} />
               </>
             )}

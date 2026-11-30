@@ -18,7 +18,7 @@ export async function GET(req: Request) {
 
   const out: (string | number | null)[][] = [[
     "Ref", "Type", "Money", "Department", "Title", "Raised by", "Pay to / source", "Amount", "Status",
-    "Submitted", "Approved", "Form no.", "Cert no.", "Approvals", "Paid / received", "Method", "Reference", "Date paid / received",
+    "Submitted", "Approved", "Form no.", "Cert no.", "Approvals", "Paid / received", "Method", "Reference", "Account", "Date paid / received",
     "Received / handed in by", "Attachments", "Checks",
   ]];
   for (const r of rows) {
@@ -27,7 +27,7 @@ export async function GET(req: Request) {
       r.department.name, r.title, r.requester.name, r.payee ?? (r.type.category === "EXPENSE" ? r.requester.name : ""),
       r.amount, r.status, d(r.submittedAt), d(r.completedAt), r.docNo, r.certNo,
       r.approvals.filter((a) => a.status === "APPROVED").map((a) => `${a.name}: ${a.actedBy?.name ?? ""} ${d(a.actedAt)}`).join(" | "),
-      r.settleAmount, r.settleMethod, r.settleRef, d(r.settleDate), r.settleParty, r.attachments.length, flags(r.id),
+      r.settleAmount, r.settleMethod, r.settleRef, r.settleAccount?.name ?? "", d(r.settleDate), r.settleParty, r.attachments.length, flags(r.id),
     ]);
   }
   const name = `audit-${f.from}-to-${f.to}.csv`;
