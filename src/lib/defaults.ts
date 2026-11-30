@@ -26,14 +26,14 @@ export const expenseSteps = (sdaThreshold = 5000): StepDef[] => [
   { name: "Elder in Charge approval", approverKind: "LINE_MANAGER", signsAs: "ELDER" },
   { name: "Pastor / First Elder authorisation", approverKind: "ROLES", approverRoles: "PASTOR,FIRST_ELDER", actionLabel: "Authorise", signsAs: "PASTOR" },
   {
-    name: "Treasurer payment", approverKind: "ROLES", approverRoles: "TREASURER", actionLabel: "Record payment",
+    name: "Treasurer payment", approverKind: "ROLES", approverRoles: "TREASURER,ASST_TREASURER", actionLabel: "Record payment",
     minAmount: sdaThreshold, signsAs: "TREASURER", capturesSettlement: true,
   },
 ];
 
 /** Income: only the person who recorded it and the treasurer. The Elder in Charge is informed, not asked. */
 export const incomeSteps = (): StepDef[] => [
-  { name: "Treasurer confirms receipt", approverKind: "ROLES", approverRoles: "TREASURER", actionLabel: "Confirm receipt", signsAs: "TREASURER", capturesSettlement: true },
+  { name: "Treasurer confirms receipt", approverKind: "ROLES", approverRoles: "TREASURER,ASST_TREASURER", actionLabel: "Confirm receipt", signsAs: "TREASURER", capturesSettlement: true },
 ];
 
 export const DEFAULT_TYPES: {
