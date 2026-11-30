@@ -19,7 +19,7 @@ export function RequestForm({
   type, departments, people = [], me = "", currency, initial, existingAttachments = 0, thresholds, maxFileMb = 8, maxTotalMb = 12,
 }: {
   /** members who can be paid, and the person filling the form (the default) */
-  people?: { id: string; name: string }[];
+  people?: { id: string; name: string; deptIds?: string[] }[];
   me?: string;
   maxFileMb?: number;
   maxTotalMb?: number;
@@ -37,6 +37,8 @@ export function RequestForm({
   const [items, setItems] = useState<Item[]>(initial?.items.length ? initial.items : [{ description: "", quantity: "1", unitPrice: "" }]);
   const [amount, setAmount] = useState(String(initial?.amount || ""));
   const [files, setFiles] = useState<{ name: string; size: number; tooBig: boolean }[]>([]);
+  const [deptId, setDeptId] = useState(initial?.departmentId ?? departments[0]?.id ?? "");
+  const [broughtBy, setBroughtBy] = useState(initial?.payee ?? me);
   const [shrinking, setShrinking] = useState(false);
 
   /** Shrink photos before upload, then put the smaller files back into the input */
@@ -78,7 +80,7 @@ export function RequestForm({
             </div>
             <div>
               <label className="label">Department</label>
-              <SearchSelect name="departmentId" required defaultValue={initial?.departmentId ?? departments[0]?.id} className="input">
+              <SearchSelect name="departmentId" required value={deptId} onChange={setDeptId} className="input">
                 {departments.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
               </SearchSelect>
             </div>
@@ -88,10 +90,17 @@ export function RequestForm({
             <textarea name="description" rows={4} defaultValue={initial?.description ?? ""} className="input" placeholder="What is this for?" />
           </div>
           <div className="grid gap-4 sm:grid-cols-2">
-            {income ? (
+            {income && people.length > 0 ? (
               <div>
-                <label className="label">Received from / source{type.requirePayee ? " *" : ""}</label>
-                <input name="payee" defaultValue={initial?.payee ?? ""} className="input" placeholder="e.g. Harvest sales, Members' pledges" />
+                <label className="label">Brought in by</label>
+                {/* the person bringing the money: you, or someone in the selected department */}
+                <SearchSelect name="payee" value={broughtBy} onChange={setBroughtBy} className="input">
+                  {people
+                    .filter((p) => p.name === me || p.name === broughtBy || p.deptIds?.includes(deptId))
+                    .sort((a, b) => (a.name === me ? -1 : b.name === me ? 1 : a.name.localeCompare(b.name)))
+                    .map((p) => <option key={p.id} value={p.name}>{p.name === me ? `${p.name} (me)` : p.name}</option>)}
+                  {broughtBy && !people.some((p) => p.name === broughtBy) && <option value={broughtBy}>{broughtBy}</option>}
+                </SearchSelect>
               </div>
             ) : expense && people.length > 0 ? (
               <div>
@@ -164,7 +173,6 @@ export function RequestForm({
           <label className="flex cursor-pointer flex-col items-center justify-center gap-2 rounded-2xl border-2 border-dashed border-brand-200 bg-brand-50/30 px-4 py-8 text-center hover:bg-brand-50">
             <Paperclip className="text-brand-500" />
             <span className="text-sm font-semibold">Attach receipts, quotes or photos</span>
-            <span className="text-xs text-muted">Photos are shrunk automatically · up to {maxFileMb} MB each, {maxTotalMb} MB at a time</span>
             <input name="files" type="file" multiple className="hidden" accept="image/*,.pdf,.doc,.docx,.xls,.xlsx,.csv" onChange={(e) => pickFiles(e.currentTarget)} />
           </label>
           {shrinking && <p className="mt-2 text-sm text-muted">Preparing photos…</p>}

@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { Printer, Pencil, Send, Ban, Paperclip, FileText, Trash2, MessageSquare, RefreshCw, Lock } from "lucide-react";
+import { Printer, Pencil, Send, Ban, Paperclip, FileText, Trash2, MessageSquare, RefreshCw, Lock, CheckCircle2 } from "lucide-react";
 import { requireUser } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { canViewRequest } from "@/lib/access";
@@ -23,9 +23,10 @@ const VERB: Record<string, string> = {
   COMPLETED: "request fully approved", EDITED: "updated the request", PAYMENT_EDITED: "changed the payment details",
 };
 
-export default async function RequestPage({ params }: { params: Promise<{ id: string }> }) {
+export default async function RequestPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ done?: string }> }) {
   const user = await requireUser();
   const { id } = await params;
+  const { done } = await searchParams;
   if (!(await canViewRequest(user, id))) notFound();
 
   // Viewing is recorded before anything else – approvers must have viewed before they can act
@@ -83,8 +84,28 @@ export default async function RequestPage({ params }: { params: Promise<{ id: st
   const currentRoute = r.type.steps.filter((s) => s.minAmount == null || r.amount >= s.minAmount).map((s) => s.name).join("|");
   const outdatedRoute = r.status === "PENDING" && currentRoute !== r.approvals.map((a) => a.name).join("|");
 
+  // confirmation after the current user approved / returned / declined
+  const nextStep = r.approvals.find((a) => a.status === "PENDING");
+  const doneText =
+    done === "approve"
+      ? r.status === "APPROVED"
+        ? r.type.category === "INCOME" ? "Approved. This record is complete." : "Approved. The request is now fully approved."
+        : nextStep
+          ? `Approved. It's now waiting on ${nextStep.candidates.map((c) => c.user.name).join(", ") || "the next approver"} for ${nextStep.name}.`
+          : "Approved."
+      : done === "return" ? `Returned to ${r.requester.name} to make changes.`
+      : done === "reject" ? `Declined. ${r.requester.name} has been told.`
+      : null;
+
   return (
     <>
+      {doneText && (
+        <div role="status" className="mb-4 flex items-start gap-3 rounded-2xl bg-emerald-50 p-4 text-sm font-semibold text-emerald-900 ring-1 ring-emerald-200">
+          <CheckCircle2 size={18} className="mt-0.5 shrink-0 text-emerald-600" />
+          <span className="flex-1">{doneText}</span>
+          <Link href={`/requests/${r.id}`} className="text-xs font-semibold text-emerald-700 hover:underline" aria-label="Dismiss">Dismiss</Link>
+        </div>
+      )}
       <PageHeader
         back={{ href: "/requests", label: "Requests" }}
         title={r.title}
@@ -178,7 +199,7 @@ export default async function RequestPage({ params }: { params: Promise<{ id: st
                 )}
                 <div><dt className="label">Department</dt><dd className="font-semibold">{r.department.name}</dd></div>
                 <div><dt className="label">Raised by</dt><dd className="font-semibold">{r.requester.name}</dd></div>
-                {r.type.category === "INCOME" ? r.payee && <div><dt className="label">Source</dt><dd className="font-semibold">{r.payee}</dd></div> : r.type.hasAmount && <div><dt className="label">Pay to</dt><dd className="font-semibold">{r.payee ?? r.requester.name}</dd></div>}
+                {r.type.category === "INCOME" ? <div><dt className="label">Brought in by</dt><dd className="font-semibold">{r.payee ?? r.requester.name}</dd></div> : r.type.hasAmount && <div><dt className="label">Pay to</dt><dd className="font-semibold">{r.payee ?? r.requester.name}</dd></div>}
                 <div><dt className="label">{r.type.category === "INCOME" ? "Date received" : "Needed by"}</dt><dd className="font-semibold">{date(r.neededBy)}</dd></div>
                 <div><dt className="label">Submitted</dt><dd className="font-semibold">{date(r.submittedAt, true)}</dd></div>
               </dl>

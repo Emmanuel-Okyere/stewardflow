@@ -17,14 +17,14 @@ export async function GET(req: Request) {
   const d = (v: Date | null) => (v ? v.toISOString().slice(0, 10) : "");
 
   const out: (string | number | null)[][] = [[
-    "Ref", "Type", "Money", "Department", "Title", "Raised by", "Pay to / source", "Amount", "Status",
+    "Ref", "Type", "Money", "Department", "Title", "Raised by", "Pay to / brought in by", "Amount", "Status",
     "Submitted", "Approved", "Form no.", "Cert no.", "Approvals", "Paid / received", "Method", "Reference", "Account", "Date paid / received",
     "Received / handed in by", "Attachments", "Checks",
   ]];
   for (const r of rows) {
     out.push([
       r.refNo, r.type.name, r.type.category === "INCOME" ? "Income" : r.type.category === "EXPENSE" ? "Expense" : "Other",
-      r.department.name, r.title, r.requester.name, r.payee ?? (r.type.category === "EXPENSE" ? r.requester.name : ""),
+      r.department.name, r.title, r.requester.name, r.payee ?? (r.type.category === "EXPENSE" || r.type.category === "INCOME" ? r.requester.name : ""),
       r.amount, r.status, d(r.submittedAt), d(r.completedAt), r.docNo, r.certNo,
       r.approvals.filter((a) => a.status === "APPROVED").map((a) => `${a.name}: ${a.actedBy?.name ?? ""} ${d(a.actedAt)}`).join(" | "),
       r.settleAmount, r.settleMethod, r.settleRef, r.settleAccount?.name ?? "", d(r.settleDate), r.settleParty, r.attachments.length, flags(r.id),

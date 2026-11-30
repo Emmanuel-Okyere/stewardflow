@@ -6,6 +6,7 @@ import { departmentsFor, typeInfo } from "@/lib/forms";
 import { maxRequestBytes, maxUploadBytes } from "@/lib/storage";
 import { PageHeader } from "@/components/ui";
 import { RequestForm } from "@/components/RequestForm";
+import { formPeople } from "@/lib/forms";
 
 export const metadata = { title: "Edit request" };
 
@@ -13,7 +14,7 @@ export default async function EditRequest({ params }: { params: Promise<{ id: st
   const user = await requireUser();
   const org = await requireOrg();
   const { id } = await params;
-  const r = await db.request.findUnique({ where: { id }, include: { lineItems: { orderBy: { sortOrder: "asc" } }, _count: { select: { attachments: true } } } });
+  const r = await db.request.findUnique({ where: { id }, include: { lineItems: { orderBy: { sortOrder: "asc" } }, type: { select: { category: true } }, _count: { select: { attachments: true } } } });
   if (!r || r.requesterId !== user.id) notFound();
   if (!["DRAFT", "RETURNED"].includes(r.status)) redirect(`/requests/${id}`);
   return (
@@ -21,8 +22,8 @@ export default async function EditRequest({ params }: { params: Promise<{ id: st
       <PageHeader title={`Edit ${r.refNo}`} back={{ href: `/requests/${id}`, label: "Back to request" }} />
       <RequestForm
         type={await typeInfo(r.typeId, org.lineManagerLabel)}
-        departments={await departmentsFor(user)}
-        people={await db.user.findMany({ where: { isActive: true }, select: { id: true, name: true }, orderBy: { name: "asc" } })}
+        departments={await departmentsFor(user, r.type.category)}
+        people={await formPeople()}
         me={user.name}
         currency={org.currency}
         thresholds={{ voucherLimit: org.voucherLimit, sdaThreshold: org.sdaThreshold }}

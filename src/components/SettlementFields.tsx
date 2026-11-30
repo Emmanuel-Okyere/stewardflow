@@ -72,7 +72,7 @@ export function SettlementFields({
         <div>
           <label className="label">Handed in by</label>
           {people.length ? (
-            <PeopleSelect name="settleParty" people={people} defaultValue={initial?.party ?? ""} blank="— Not recorded —" />
+            <PeopleSelect name="settleParty" people={people} defaultValue={initial ? initial.party ?? "" : payee ?? ""} first={payee} firstNote="brought it" blank="— Not recorded —" />
           ) : (
             <input name="settleParty" defaultValue={initial?.party ?? ""} className="input" placeholder="Optional" />
           )}
@@ -83,14 +83,14 @@ export function SettlementFields({
 }
 
 /** Members to choose from: the person being paid first, then the treasury team, then everyone else */
-function PeopleSelect({ name, people, defaultValue, first, blank }: { name: string; people: Person[]; defaultValue: string; first?: string | null; blank?: string }) {
+function PeopleSelect({ name, people, defaultValue, first, firstNote = "being paid", blank }: { name: string; people: Person[]; defaultValue: string; first?: string | null; firstNote?: string; blank?: string }) {
   const rest = people.filter((p) => p.name !== first);
   const treasury = rest.filter((p) => p.treasury);
   const others = rest.filter((p) => !p.treasury);
   return (
     <SearchSelect name={name} defaultValue={defaultValue} className="input">
       {blank && <option value="">{blank}</option>}
-      {first && <option value={first}>{first} (being paid)</option>}
+      {first && <option value={first}>{first} ({firstNote})</option>}
       {treasury.length > 0 && <optgroup label="Treasury">{treasury.map((p) => <option key={p.name} value={p.name}>{p.name}</option>)}</optgroup>}
       <optgroup label={treasury.length ? "Other members" : "Members"}>{others.map((p) => <option key={p.name} value={p.name}>{p.name}</option>)}</optgroup>
     </SearchSelect>

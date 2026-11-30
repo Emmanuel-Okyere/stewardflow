@@ -185,7 +185,7 @@ export function SignaturePad({ name = "signature", defaultName = "" }: { name?: 
       )}
       {mode === "upload" && uploadError && <p className="mt-2 text-xs font-medium text-rose-600">{uploadError}</p>}
       {mode === "upload" && value && (
-        <p className="mt-2 flex items-center gap-1 text-xs font-medium text-emerald-600"><Check size={14} /> Background removed. Tap the box to choose a different image</p>
+        <p className="mt-2 flex items-center gap-1 text-xs font-medium text-emerald-600"><Check size={14} /> Signature captured</p>
       )}
 
       {value && mode !== "upload" && (

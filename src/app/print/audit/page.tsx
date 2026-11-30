@@ -55,7 +55,7 @@ export default async function AuditPack({ searchParams }: { searchParams: Promis
 
       <div className="no-print mx-auto mb-5 flex max-w-[210mm] flex-wrap items-center gap-3 px-4">
         <a href={`/audit?${new URLSearchParams(Object.entries(f).filter(([, v]) => v) as [string, string][]).toString()}`} className="text-sm font-semibold text-brand-600">← Back to Audit</a>
-        <p className="flex-1 text-sm text-muted">{plural(rows.length, "request")} · check the page count in the print preview</p>
+        <p className="flex-1 text-sm text-muted">{plural(rows.length, "request")}</p>
         <PrintButton />
       </div>
 

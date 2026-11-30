@@ -47,39 +47,10 @@ export default async function Reports({ searchParams }: { searchParams: Promise<
     <select name={name} defaultValue={value} className={`input mt-1 ${extra}`}>{opts.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select>
   );
 
-  return (
+  const savedList = (
     <>
-      <PageHeader
-        title="Reports"
-        subtitle="Ask a question about the money and get the answer as a table"
-        actions={
-          <>
-            <a href={`/api/reports?${q}`} className="btn-secondary"><Download size={16} /> Spreadsheet</a>
-            <a href={`/print/custom-report?${q}`} target="_blank" className="btn-secondary"><Printer size={16} /> Print</a>
-          </>
-        }
-      />
-
-      {/* Ready-made questions and saved reports */}
-      <section className="mb-6 grid gap-4 lg:grid-cols-[1fr_340px]">
-        <div className="card p-4">
-          <h2 className="mb-2.5 flex items-center gap-2 text-sm font-bold"><Sparkles size={16} className="text-brand-600" /> Common questions</h2>
-          <div className="flex flex-wrap gap-1.5">
-            {templates(Number(p.to.slice(0, 4))).map((t) => {
-              const tq = reportQuery(parseReport(Object.fromEntries(Object.entries(t.p).map(([k, v]) => [k, String(v)]))));
-              const on = tq === q;
-              return (
-                <Link key={t.q} href={`/reports?${tq}`} className={`rounded-full px-3 py-1.5 text-xs font-semibold ${on ? "bg-brand-600 text-white" : "bg-canvas text-ink hover:bg-brand-50"}`}>
-                  {t.q}
-                </Link>
-              );
-            })}
-          </div>
-        </div>
-        <div className="card p-4">
-          <h2 className="mb-2.5 flex items-center gap-2 text-sm font-bold"><Bookmark size={16} className="text-brand-600" /> Saved reports</h2>
           {saved.length === 0 ? (
-            <p className="text-xs text-muted">Build a report below and save it to reuse it anytime. Everyone with access to Reports can open saved reports.</p>
+            <p className="text-xs text-muted">No saved reports yet.</p>
           ) : (
             <ul className="space-y-1">
               {saved.map((s) => (
@@ -96,6 +67,48 @@ export default async function Reports({ searchParams }: { searchParams: Promise<
               ))}
             </ul>
           )}
+    </>
+  );
+
+  return (
+    <>
+      <PageHeader
+        title="Reports"
+        subtitle="Ask a question about the money and get the answer as a table"
+        actions={
+          <>
+            <a href={`/api/reports?${q}`} className="btn-secondary"><Download size={16} /> Spreadsheet</a>
+            <a href={`/print/custom-report?${q}`} target="_blank" className="btn-secondary"><Printer size={16} /> Print</a>
+          </>
+        }
+      />
+
+      {/* Ready-made questions and saved reports */}
+      <section className="mb-6 grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,1fr)_340px]">
+        <div className="card min-w-0 overflow-hidden p-4">
+          <h2 className="mb-2.5 flex items-center gap-2 text-sm font-bold"><Sparkles size={16} className="text-brand-600" /> Common questions</h2>
+          <div className="-mx-4 flex gap-1.5 overflow-x-auto px-4 pb-1 [scrollbar-width:none] sm:mx-0 sm:flex-wrap sm:overflow-visible sm:px-0 sm:pb-0">
+            {templates(Number(p.to.slice(0, 4))).map((t) => {
+              const tq = reportQuery(parseReport(Object.fromEntries(Object.entries(t.p).map(([k, v]) => [k, String(v)]))));
+              const on = tq === q;
+              return (
+                <Link key={t.q} href={`/reports?${tq}`} className={`shrink-0 whitespace-nowrap rounded-full px-3 py-1.5 text-xs font-semibold sm:shrink sm:whitespace-normal ${on ? "bg-brand-600 text-white" : "bg-canvas text-ink hover:bg-brand-50"}`}>
+                  {t.q}
+                </Link>
+              );
+            })}
+          </div>
+        </div>
+        <details className="card group p-4 lg:hidden" open={saved.some((x) => x.params === q) || undefined}>
+          <summary className="flex cursor-pointer list-none items-center gap-2 text-sm font-bold">
+            <Bookmark size={16} className="text-brand-600" /> Saved reports
+            <span className="ml-auto text-xs font-semibold text-muted">{saved.length}<span className="group-open:hidden"> · show</span></span>
+          </summary>
+          <div className="mt-2.5">{savedList}</div>
+        </details>
+        <div className="card hidden p-4 lg:block">
+          <h2 className="mb-2.5 flex items-center gap-2 text-sm font-bold"><Bookmark size={16} className="text-brand-600" /> Saved reports</h2>
+          {savedList}
         </div>
       </section>
 
@@ -110,13 +123,18 @@ export default async function Reports({ searchParams }: { searchParams: Promise<
             </Link>
           ))}
         </div>
-        <LiveFilterForm className="grid gap-2 p-3 sm:grid-cols-2 lg:grid-cols-4">
-          <label className="text-xs font-semibold text-muted">Show{sel("measure", p.measure, Object.entries(MEASURES).map(([k, v]) => [k, v.label]), "font-semibold text-ink")}</label>
+        <LiveFilterForm className="grid grid-cols-2 gap-2 p-3 lg:grid-cols-4">
+          <label className="col-span-2 text-xs font-semibold text-muted lg:col-span-1">Show{sel("measure", p.measure, Object.entries(MEASURES).map(([k, v]) => [k, v.label]), "font-semibold text-ink")}</label>
           <label className="text-xs font-semibold text-muted">Group by{sel("by", p.by, Object.entries(DIMENSIONS))}</label>
           <label className="text-xs font-semibold text-muted">Split columns by{sel("split", p.split, [["", "Nothing"], ...Object.entries(DIMENSIONS).filter(([k]) => k !== p.by)])}</label>
-          <label className="text-xs font-semibold text-muted">Date to use{sel("basis", p.autoBasis ? "" : p.basis, [["", `Automatic (${BASIS_LABEL[m.basis].toLowerCase()})`], ...Object.entries(BASIS_LABEL)])}</label>
           <label className="text-xs font-semibold text-muted">From<input type="date" name="from" defaultValue={p.from} max={p.to} className="input mt-1" /></label>
           <label className="text-xs font-semibold text-muted">To<input type="date" name="to" defaultValue={p.to} min={p.from} className="input mt-1" /></label>
+          <details className="col-span-2 lg:col-span-4" open={!p.autoBasis || !!(p.account || p.kind || p.dept || p.type) || undefined}>
+            <summary className="cursor-pointer list-none py-1 text-xs font-semibold text-brand-600">
+              More filters{[!p.autoBasis, p.account, p.kind, p.dept, p.type].filter(Boolean).length ? ` (${[!p.autoBasis, p.account, p.kind, p.dept, p.type].filter(Boolean).length} in use)` : ""}
+            </summary>
+            <div className="mt-1 grid grid-cols-2 gap-2 lg:grid-cols-4">
+          <label className="text-xs font-semibold text-muted">Date to use{sel("basis", p.autoBasis ? "" : p.basis, [["", `Automatic (${BASIS_LABEL[m.basis].toLowerCase()})`], ...Object.entries(BASIS_LABEL)])}</label>
           {accounts.length > 0 && <label className="text-xs font-semibold text-muted">Account{sel("account", p.account, [["", "All accounts"], ...accounts.map((a) => [a.id, a.name] as [string, string])])}</label>}
           <label className="text-xs font-semibold text-muted">Money{sel("kind", p.kind, [["", "Expenses and income"], ["EXPENSE", "Expenses only"], ["INCOME", "Income only"]])}</label>
           <div className="text-xs font-semibold text-muted">Department
@@ -125,6 +143,8 @@ export default async function Reports({ searchParams }: { searchParams: Promise<
           <div className="text-xs font-semibold text-muted">Request type
             <div className="mt-1"><SearchSelect name="type" defaultValue={p.type} className="input"><option value="">All types</option>{types.map((t) => <option key={t.key} value={t.key}>{t.name}</option>)}</SearchSelect></div>
           </div>
+            </div>
+          </details>
         </LiveFilterForm>
       </section>
 
@@ -133,18 +153,56 @@ export default async function Reports({ searchParams }: { searchParams: Promise<
         <div className="flex flex-wrap items-start gap-3 border-b border-line px-5 py-4">
           <div className="min-w-0 flex-1">
             <p className="text-xs font-bold uppercase tracking-wider text-muted">{m.label} by {DIMENSIONS[p.by].toLowerCase()}{p.split ? ` and ${DIMENSIONS[p.split].toLowerCase()}` : ""}</p>
-            <p className="mt-1 text-lg font-bold text-ink">{headline(p, result, fmt, range)}</p>
+            <p className="mt-1 text-base font-bold text-ink sm:text-lg">{headline(p, result, fmt, range)}</p>
           </div>
-          <ActionForm action={saveReport} className="flex items-start gap-2" submit={<><Bookmark size={15} /> Save</>} submitClass="btn-secondary !py-2">
+          <ActionForm action={saveReport} className="flex w-full items-start gap-2 sm:w-auto" submit={<><Bookmark size={15} /> Save</>} submitClass="btn-secondary !py-2">
             <input type="hidden" name="params" value={q} />
-            <input name="name" required className="input !w-48 !py-2" placeholder="Name this report" aria-label="Report name" />
+            <input name="name" required className="input !py-2 sm:!w-48" placeholder="Name this report" aria-label="Report name" />
           </ActionForm>
         </div>
 
         {result.rows.length === 0 ? (
           <Empty title="Nothing to show for these settings">Try a wider period, another date to use, or fewer filters.</Empty>
         ) : (
-          <div className="overflow-x-auto">
+          <>
+          {/* Phones: one card per row */}
+          <ul className="divide-y divide-line sm:hidden">
+            {result.rows.map((r) => {
+              const link = auditLink(r.label);
+              const share = result.grand ? Math.round((r.total / result.grand) * 100) : 0;
+              return (
+                <li key={r.label} className="px-4 py-3">
+                  <div className="flex items-baseline gap-2">
+                    <span className="min-w-0 flex-1 truncate font-semibold">
+                      {link ? <Link href={link} className="hover:text-brand-600 hover:underline">{r.label}</Link> : r.label}
+                    </span>
+                    <span className={`shrink-0 font-bold tabular-nums ${r.total < 0 ? "text-rose-700" : ""}`}>{fmt(r.total)}</span>
+                  </div>
+                  <div className="mt-1.5 flex items-center gap-2">
+                    <span className="h-2 flex-1 overflow-hidden rounded-full bg-canvas">
+                      <span className={`block h-full rounded-full ${r.total < 0 ? "bg-rose-400" : "bg-[#2f6db5]"}`} style={{ width: `${(Math.abs(r.total) / maxAbs) * 100}%` }} />
+                    </span>
+                    <span className="shrink-0 text-[11px] tabular-nums text-muted">{p.measure !== "net" ? `${share}% · ` : ""}{r.count} item{r.count === 1 ? "" : "s"}</span>
+                  </div>
+                  {result.split && (
+                    <dl className="mt-2 grid grid-cols-2 gap-x-4 gap-y-0.5 text-xs">
+                      {r.cells.map((v, i) => v ? (
+                        <div key={result.cols[i]} className="flex justify-between gap-2">
+                          <dt className="truncate text-muted">{result.cols[i]}</dt>
+                          <dd className={`tabular-nums ${v < 0 ? "text-rose-700" : ""}`}>{fmt(v)}</dd>
+                        </div>
+                      ) : null)}
+                    </dl>
+                  )}
+                </li>
+              );
+            })}
+            <li className="flex items-baseline justify-between bg-canvas/60 px-4 py-3 font-bold">
+              <span>Total</span>
+              <span className={`tabular-nums ${result.grand < 0 ? "text-rose-700" : ""}`}>{fmt(result.grand)}</span>
+            </li>
+          </ul>
+          <div className="hidden overflow-x-auto sm:block">
             <table className="w-full min-w-[640px] text-sm">
               <thead className="bg-canvas/70 text-left text-[11px] font-bold uppercase tracking-wider text-muted">
                 <tr>
@@ -192,6 +250,7 @@ export default async function Reports({ searchParams }: { searchParams: Promise<
               </tfoot>
             </table>
           </div>
+          </>
         )}
         <p className="border-t border-line px-5 py-2.5 text-xs text-muted">
           Using {BASIS_LABEL[p.basis].toLowerCase()} · {range}

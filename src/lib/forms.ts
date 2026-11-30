@@ -23,11 +23,27 @@ export async function typeInfo(typeId: string, lineManagerLabel: string) {
   };
 }
 
-export async function departmentsFor(user: CurrentUser) {
-  if (user.hasOversight) return db.department.findMany({ where: { isActive: true }, orderBy: { name: "asc" }, select: { id: true, name: true } });
+/** Roles that can raise requests / record income for any department */
+const ALL_DEPARTMENT_ROLES = ["TREASURER", "ASST_TREASURER", "PASTOR", "FIRST_ELDER", "AUDITOR"];
+export const anyDepartment = (user: CurrentUser) => user.isAdmin || user.roleKeys.some((k) => ALL_DEPARTMENT_ROLES.includes(k));
+
+/** Departments a person can raise a request or record income for: their own (and those they oversee as Elder); the roles above, all */
+export async function departmentsFor(user: CurrentUser, _category?: string) {
+  void _category;
+  if (anyDepartment(user)) return db.department.findMany({ where: { isActive: true }, orderBy: { name: "asc" }, select: { id: true, name: true } });
   return db.department.findMany({
     where: { isActive: true, id: { in: [...user.departmentIds, ...user.elderDepartmentIds] } },
     orderBy: { name: "asc" },
     select: { id: true, name: true },
   });
+}
+
+/** Active members with the departments they belong to (for "Pay to" and "Brought in by" on the request form) */
+export async function formPeople() {
+  const users = await db.user.findMany({
+    where: { isActive: true },
+    orderBy: { name: "asc" },
+    select: { id: true, name: true, memberships: { where: { isActive: true }, select: { departmentId: true } } },
+  });
+  return users.map((u) => ({ id: u.id, name: u.name, deptIds: u.memberships.map((m) => m.departmentId) }));
 }

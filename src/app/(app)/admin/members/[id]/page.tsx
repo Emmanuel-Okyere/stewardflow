@@ -89,7 +89,6 @@ export default async function Member({ params, searchParams }: { params: Promise
 
           <section className="card p-5 sm:p-6">
             <h2 className="mb-1 font-bold">Departments</h2>
-            <p className="mb-4 text-sm text-muted">Past terms are kept in the history.</p>
             <ul className="space-y-3">
               {active.map((m) => (
                 <li key={m.id} className="rounded-xl border border-line p-3">

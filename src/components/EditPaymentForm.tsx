@@ -33,7 +33,6 @@ export function EditPaymentForm({
       <div>
         <label className="label">Reason for the change</label>
         <textarea name="reason" required rows={2} className="input" placeholder="e.g. Wrong cheque number entered" />
-        <p className="mt-1 text-xs text-muted">The old and new details and this reason are saved in the request&apos;s history.</p>
       </div>
       <div className="flex gap-2">
         <SubmitButton className="btn-primary flex-1">Save changes</SubmitButton>

@@ -7,7 +7,6 @@ import { requireUser } from "@/lib/auth";
 import { requireOrg } from "@/lib/org";
 import { db } from "@/lib/db";
 import { date, money, plural } from "@/lib/format";
-import { requestDocs } from "@/lib/documents";
 import {
   auditChecks, auditTotals, basisDate, BASIS_LABEL, filterQuery, loadAuditRequests, parseFilters, presets, STATUS_OPTIONS, type Check,
 } from "@/lib/audit";
@@ -43,8 +42,6 @@ export default async function AuditPage({ searchParams }: { searchParams: Promis
   const totals = auditTotals(rows);
   const checks = await auditChecks(rows, f, t, fmt);
   const flagged = checks.filter((c) => c.items.length);
-  const formsCount = rows.filter((r) => r.status === "APPROVED").reduce((n, r) => n + requestDocs(r, t).length, 0);
-  const pagesEstimate = Math.max(1, Math.ceil(rows.length / 28)) + 1 + rows.length + formsCount;
   const q = filterQuery(f);
   const range = `${date(f.from)} – ${date(f.to)}`;
 
@@ -161,7 +158,6 @@ export default async function AuditPage({ searchParams }: { searchParams: Promis
               </label>
             ))}
             <button className="btn-primary w-full" disabled={!rows.length}><Printer size={16} /> Open print pack</button>
-            <p className="text-center text-xs text-muted">About {plural(pagesEstimate, "page")} with everything ticked. Choose &ldquo;Save as PDF&rdquo; to keep a copy.</p>
           </form>
           {totals.byAccount.length > 0 && (
             <div className="mt-5 border-t border-line pt-4">

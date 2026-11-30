@@ -22,7 +22,7 @@ export const DIMENSIONS = {
   month: "Month",
   quarter: "Quarter",
   method: "Payment method",
-  payee: "Paid to / source",
+  payee: "Paid to / brought in by",
   requester: "Raised by",
   status: "Status",
 };
@@ -121,7 +121,7 @@ function keyOf(r: Row, d: Dimension, basis: ReportParams["basis"]): [string, str
     case "department": return [r.department.name, ""];
     case "type": return [r.type.name, ""];
     case "method": return [r.settleMethod ?? "Not paid yet", ""];
-    case "payee": return [r.payee ?? (r.type.category === "EXPENSE" ? r.requester.name : "Not given"), ""];
+    case "payee": return [r.payee ?? r.requester.name, ""];
     case "requester": return [r.requester.name, ""];
     case "status": return [STATUS[r.status] ?? r.status, ""];
     case "month": return t ? [`${MONTHS[t.getMonth()]} ${t.getFullYear()}`, `${t.getFullYear()}-${String(t.getMonth()).padStart(2, "0")}`] : ["No date", "9999"];
@@ -210,7 +210,7 @@ export function headline(p: ReportParams, r: ReportResult, fmt: (n: number) => s
   const names: Record<Dimension, [string, string]> = {
     account: ["account", "accounts"], department: ["department", "departments"], type: ["request type", "request types"],
     month: ["month", "months"], quarter: ["quarter", "quarters"], method: ["payment method", "payment methods"],
-    payee: ["person or source", "people and sources"], requester: ["person", "people"], status: ["status", "statuses"],
+    payee: ["person", "people"], requester: ["person", "people"], status: ["status", "statuses"],
   };
   const groups = `${r.rows.length} ${names[p.by][r.rows.length === 1 ? 0 : 1]}`;
   const n = r.requests;

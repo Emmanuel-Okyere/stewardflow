@@ -162,7 +162,7 @@ export default async function WorkflowEditor({ params }: { params: Promise<{ id:
               </div>
               <div><label className="label">Description</label><textarea name="description" defaultValue={t.description ?? ""} rows={2} className="input" /></div>
               <div className="grid grid-cols-2 gap-2 text-sm">
-                {[["hasAmount", "Has amount", t.hasAmount], ["hasLineItems", "Line items", t.hasLineItems], ...(t.category === "INCOME" ? [["requirePayee", "Source required", t.requirePayee]] : []), ["requireAttachment", "Attachment required", t.requireAttachment], ["notifyElderOnComplete", `Notify ${org.lineManagerLabel} when done`, t.notifyElderOnComplete], ["isActive", "Active", t.isActive]].map(([n, l, v]) => (
+                {[["hasAmount", "Has amount", t.hasAmount], ["hasLineItems", "Line items", t.hasLineItems], ["requireAttachment", "Attachment required", t.requireAttachment], ["notifyElderOnComplete", `Notify ${org.lineManagerLabel} when done`, t.notifyElderOnComplete], ["isActive", "Active", t.isActive]].map(([n, l, v]) => (
                   <label key={n as string} className="flex items-center gap-2"><input type="checkbox" name={n as string} defaultChecked={v as boolean} className="accent-brand-600" /> {l as string}</label>
                 ))}
               </div>

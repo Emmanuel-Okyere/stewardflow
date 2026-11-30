@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { db } from "@/lib/db";
 import { requireUser } from "@/lib/auth";
+import { anyDepartment } from "@/lib/forms";
 import { canViewRequest, creatableTypesWhere } from "@/lib/access";
 import { deleteFile, maxUploadBytes, newKey, putFile } from "@/lib/storage";
 import { actOnRequest, nextRefNo, editPayment, recordPayment, refreshPendingApprovers, rerouteToCurrentWorkflow, submitRequest, type Decision, type Settlement } from "@/lib/workflow";
@@ -31,7 +32,7 @@ export async function saveRequest(_: unknown, fd: FormData): Promise<{ error?: s
   if (!type) return { error: "You can't raise this type of request" };
 
   const departmentId = String(fd.get("departmentId") || "");
-  const allowedDept = user.hasOversight || user.departmentIds.includes(departmentId) || user.elderDepartmentIds.includes(departmentId);
+  const allowedDept = anyDepartment(user) || user.departmentIds.includes(departmentId) || user.elderDepartmentIds.includes(departmentId);
   if (!departmentId || !allowedDept) return { error: "Choose a department" };
 
   const title = String(fd.get("title") || "").trim();
@@ -54,7 +55,7 @@ export async function saveRequest(_: unknown, fd: FormData): Promise<{ error?: s
   }
   amount = Math.round(amount * 100) / 100;
 
-  const payee = String(fd.get("payee") || "").trim() || null; // income: source; expense: who is paid
+  const payee = String(fd.get("payee") || "").trim() || null; // expense: who is paid; income: who brought the money
   const neededByRaw = String(fd.get("neededBy") || "");
   const files = fd.getAll("files").filter((f): f is File => f instanceof File && f.size > 0);
   for (const f of files) {
@@ -64,7 +65,6 @@ export async function saveRequest(_: unknown, fd: FormData): Promise<{ error?: s
 
   if (intent === "submit") {
     if (type.hasAmount && amount <= 0) return { error: "Enter an amount greater than zero" };
-    if (type.category === "INCOME" && type.requirePayee && !payee) return { error: "Enter who the money is from" };
     if (!user.signatureKey) return { error: "Add your signature in My profile before submitting" };
   }
 
@@ -77,7 +77,7 @@ export async function saveRequest(_: unknown, fd: FormData): Promise<{ error?: s
     description: String(fd.get("description") || "").trim() || null,
     amount,
     currency: org.currency,
-    payee: type.category === "INCOME" ? payee : payee ?? user.name,
+    payee: type.category === "EXPENSE" || type.category === "INCOME" ? payee ?? user.name : null,
     neededBy: neededByRaw ? new Date(neededByRaw) : null,
   };
 
@@ -144,7 +144,8 @@ export async function decide(_: unknown, fd: FormData): Promise<{ error?: string
     return { error: msg(e) };
   }
   revalidatePath("/", "layout");
-  return { ok: decision === "APPROVE" ? "Approved." : decision === "RETURN" ? "Returned to the requester." : "Declined." };
+  // open the updated request with a confirmation, rather than waiting on the old page to refresh
+  redirect(`/requests/${requestId}?done=${decision.toLowerCase()}`);
 }
 
 export async function addComment(fd: FormData) {
@@ -218,7 +219,7 @@ export async function editPaymentAction(_: unknown, fd: FormData): Promise<{ err
     return { error: e instanceof Error ? e.message : "Could not save the changes" };
   }
   revalidatePath(`/requests/${id}`);
-  return { ok: "Payment details updated. The change is recorded in the history." };
+  return { ok: "Payment details updated." };
 }
 
 /** Treasurer records payment details on an approved expense (optional below the SDA threshold) */

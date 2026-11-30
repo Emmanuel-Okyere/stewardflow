@@ -1,3 +1,4 @@
+import { after } from "next/server";
 import "server-only";
 import { db } from "./db";
 import { esc, htmlToText, layout, mailEnabled, sendMail } from "./mail";
@@ -57,12 +58,25 @@ export async function notify(notices: Notice[]) {
     }
   }
   // Deliver in the background so approvals never wait on SMTP or the SMS gateway
-  if (ids.length) void deliver(ids).catch((e) => console.error("notify", e));
+  if (ids.length) later(() => deliver(ids));
 }
 
 /** Fire-and-forget wrapper used by the workflow */
 export function queueNotices(notices: Notice[]) {
-  void notify(notices).catch((e) => console.error("notify", e));
+  later(() => notify(notices));
+}
+
+/**
+ * Run work after the response has been sent. On Vercel, `after()` keeps the function alive until it finishes
+ * (a plain un-awaited promise can be cut off or hold things up); outside a request (scripts) it just runs.
+ */
+function later(work: () => Promise<unknown>) {
+  const run = () => work().catch((e) => console.error("notify", e));
+  try {
+    after(run);
+  } catch {
+    void run();
+  }
 }
 
 async function deliver(ids: string[]) {

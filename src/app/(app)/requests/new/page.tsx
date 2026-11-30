@@ -8,6 +8,7 @@ import { departmentsFor, typeInfo } from "@/lib/forms";
 import { maxRequestBytes, maxUploadBytes } from "@/lib/storage";
 import { Empty, PageHeader, TypeIcon } from "@/components/ui";
 import { RequestForm } from "@/components/RequestForm";
+import { formPeople } from "@/lib/forms";
 
 export const metadata = { title: "New request" };
 
@@ -43,14 +44,14 @@ export default async function NewRequest({ searchParams }: { searchParams: Promi
     );
   }
 
-  const departments = await departmentsFor(user);
+  const departments = await departmentsFor(user, chosen.category);
   return (
     <>
       <PageHeader title={`New ${chosen.name.toLowerCase()}`} back={{ href: "/requests/new", label: "Request types" }} />
       {departments.length === 0 ? (
         <div className="card"><Empty title="You're not in a department yet">Ask an administrator to add you to one.</Empty></div>
       ) : (
-        <RequestForm type={await typeInfo(chosen.id, org.lineManagerLabel)} departments={departments} people={await db.user.findMany({ where: { isActive: true }, select: { id: true, name: true }, orderBy: { name: "asc" } })} me={user.name} currency={org.currency} thresholds={{ voucherLimit: org.voucherLimit, sdaThreshold: org.sdaThreshold }} maxFileMb={maxUploadBytes() / 1024 / 1024} maxTotalMb={maxRequestBytes() / 1024 / 1024} />
+        <RequestForm type={await typeInfo(chosen.id, org.lineManagerLabel)} departments={departments} people={await formPeople()} me={user.name} currency={org.currency} thresholds={{ voucherLimit: org.voucherLimit, sdaThreshold: org.sdaThreshold }} maxFileMb={maxUploadBytes() / 1024 / 1024} maxTotalMb={maxRequestBytes() / 1024 / 1024} />
       )}
     </>
   );
