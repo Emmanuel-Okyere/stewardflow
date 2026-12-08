@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { FileText, Printer, Banknote, HandCoins } from "lucide-react";
-import { bandLabel, DOC_INFO, docNumber, requestDocs, type DocKind } from "@/lib/documents";
+import { DOC_INFO, docNumber, requestDocs, type DocKind } from "@/lib/documents";
 import { date, money } from "@/lib/format";
 import { RecordPaymentForm } from "./RecordPaymentForm";
 import { EditPaymentForm } from "./EditPaymentForm";
@@ -22,7 +22,6 @@ export function FormsCard({
   const docs: DocKind[] = requestDocs(r, thresholds);
   const income = r.type.category === "INCOME";
   const fmt = (n: number) => money(n, r.currency);
-  const reason = docs.length ? bandLabel(r.amount, thresholds, fmt) : "";
   return (
     <section className="card p-5">
       {docs.length > 0 && (
@@ -46,7 +45,6 @@ export function FormsCard({
               </li>
             ))}
           </ul>
-          {reason && <p className="mt-2 text-xs text-muted">{reason}: {docs.map((d) => DOC_INFO[d].title).join(" + ")}</p>}
         </>
       )}
 

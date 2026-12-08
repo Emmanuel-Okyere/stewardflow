@@ -1,6 +1,9 @@
 import Link from "next/link";
 import type { Prisma } from "@prisma/client";
-import { Plus, Search, FileStack } from "lucide-react";
+import { Plus, Search, FileStack, Banknote, HandCoins } from "lucide-react";
+import { requireOrg } from "@/lib/org";
+import { parseBook } from "@/lib/finance-book";
+import { FinanceBook } from "@/components/finance/FinanceBook";
 import { requireUser } from "@/lib/auth";
 import { db, icontains } from "@/lib/db";
 import { visibleRequestsWhere } from "@/lib/access";
@@ -13,12 +16,15 @@ import { LiveFilterForm } from "@/components/LiveFilterForm";
 export const metadata = { title: "Requests" };
 const PAGE = 15;
 
-type SP = { scope?: string; status?: string; type?: string; dept?: string; q?: string; page?: string };
+type SP = { scope?: string; status?: string; type?: string; dept?: string; q?: string; page?: string; view?: string } & Record<string, string | undefined>;
 
 export default async function Requests({ searchParams }: { searchParams: Promise<SP> }) {
   const user = await requireUser();
   const sp = await searchParams;
   const page = Math.max(1, Number(sp.page) || 1);
+  // Expense / income reports: administrators and the treasury only
+  const view = user.canFinance && (sp.view === "expenses" || sp.view === "income") ? sp.view : null;
+  if (view) return <FinanceView user={user} sp={sp} view={view} />;
 
   const filters: Prisma.RequestWhereInput[] = [visibleRequestsWhere(user)];
   if (sp.scope === "mine") filters.push({ requesterId: user.id });
@@ -44,10 +50,6 @@ export default async function Requests({ searchParams }: { searchParams: Promise
     return `/requests?${u}`;
   };
 
-  const tabs = [
-    { label: "All requests", scope: "" },
-    { label: "My requests", scope: "mine" },
-  ];
 
   return (
     <>
@@ -57,19 +59,7 @@ export default async function Requests({ searchParams }: { searchParams: Promise
         actions={<Link href="/requests/new" className="btn-primary"><Plus size={17} /> New request</Link>}
       />
       <div className="card overflow-hidden">
-        <div className="flex gap-1 border-b border-line px-3 pt-3">
-          {tabs.map((t) => (
-            <Link
-              key={t.label}
-              href={t.scope ? `/requests?scope=${t.scope}` : "/requests"}
-              className={`rounded-t-lg border-b-2 px-3 pb-2.5 text-sm font-semibold ${
-                (sp.scope ?? "") === t.scope ? "border-brand-600 text-brand-700" : "border-transparent text-muted hover:text-ink"
-              }`}
-            >
-              {t.label}
-            </Link>
-          ))}
-        </div>
+        <Tabs active={sp.scope === "mine" ? "mine" : "all"} finance={user.canFinance} />
         <LiveFilterForm className="flex flex-wrap gap-2 border-b border-line p-3">
           {sp.scope && <input type="hidden" name="scope" value={sp.scope} />}
           <label className="relative min-w-[200px] flex-[2_1_220px]">
@@ -109,6 +99,54 @@ export default async function Requests({ searchParams }: { searchParams: Promise
             })}
           </div>
         </div>
+      </div>
+    </>
+  );
+}
+
+/** Tabs across the top of the Requests page; the two reports only for administrators and the treasury */
+function Tabs({ active, finance }: { active: string; finance: boolean }) {
+  const tabs = [
+    { key: "all", label: "All requests", href: "/requests" },
+    { key: "mine", label: "My requests", href: "/requests?scope=mine" },
+    ...(finance
+      ? [
+          { key: "expenses", label: "Expense report", href: "/requests?view=expenses", Icon: Banknote },
+          { key: "income", label: "Income report", href: "/requests?view=income", Icon: HandCoins },
+        ]
+      : []),
+  ];
+  return (
+    <div className="flex gap-1 overflow-x-auto border-b border-line px-3 pt-3 [scrollbar-width:none]">
+      {tabs.map((t) => (
+        <Link
+          key={t.key}
+          href={t.href}
+          className={`flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-t-lg border-b-2 px-3 pb-2.5 text-sm font-semibold ${
+            active === t.key ? "border-brand-600 text-brand-700" : "border-transparent text-muted hover:text-ink"
+          }`}
+        >
+          {"Icon" in t && t.Icon && <t.Icon size={15} />}
+          {t.label}
+        </Link>
+      ))}
+    </div>
+  );
+}
+
+async function FinanceView({ user, sp, view }: { user: Awaited<ReturnType<typeof requireUser>>; sp: SP; view: "expenses" | "income" }) {
+  const org = await requireOrg();
+  const f = parseBook(sp, view === "expenses" ? "expense" : "income");
+  return (
+    <>
+      <PageHeader
+        title="Requests"
+        subtitle={view === "expenses" ? "Expense requests and payments for any period" : "Income recorded and received for any period"}
+        actions={<Link href="/requests/new" className="btn-primary"><Plus size={17} /> New request</Link>}
+      />
+      <div className="card overflow-hidden">
+        <Tabs active={view} finance={user.canFinance} />
+        <FinanceBook f={f} currency={org.currency} />
       </div>
     </>
   );

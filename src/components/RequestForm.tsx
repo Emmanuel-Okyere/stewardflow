@@ -4,7 +4,6 @@ import { Plus, Trash2, Paperclip, Send, Save, Info } from "lucide-react";
 import { saveRequest } from "@/app/(app)/requests/actions";
 import { Flash, TypeIcon } from "./ui";
 import { SubmitButton } from "./SubmitButton";
-import { DOC_INFO, documentsFor } from "@/lib/documents";
 import { shrinkImage } from "@/lib/shrink-image";
 
 import { SearchSelect } from "@/components/SearchSelect";
@@ -62,7 +61,6 @@ export function RequestForm({
   const update = (i: number, k: keyof Item, v: string) => setItems((xs) => xs.map((x, j) => (j === i ? { ...x, [k]: v } : x)));
   const income = type.category === "INCOME";
   const expense = type.category === "EXPENSE";
-  const forms = documentsFor(type.category, total, thresholds);
 
   return (
     <form action={action} className="grid gap-6 xl:grid-cols-[1fr_320px]">
@@ -208,12 +206,6 @@ export function RequestForm({
             <div className="mt-5 rounded-xl bg-brand-50/60 p-4">
               <p className="text-xs font-semibold uppercase tracking-wider text-muted">Total</p>
               <p className="text-2xl font-extrabold tabular-nums">{fmt(total)}</p>
-            </div>
-          )}
-          {forms.length > 0 && (
-            <div className="mt-3 rounded-xl border border-line p-3">
-              <p className="text-xs font-bold uppercase tracking-wider text-muted">Forms</p>
-              <p className="mt-1 text-sm font-semibold">{forms.map((f) => DOC_INFO[f].title).join(" + ")}</p>
             </div>
           )}
           <p className="mb-2 mt-5 text-xs font-bold uppercase tracking-wider text-muted">Approval route</p>

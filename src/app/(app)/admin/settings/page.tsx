@@ -52,12 +52,10 @@ export default async function Settings() {
           <div>
             <label className="label">Small expenses below</label>
             <input name="voucherLimit" type="number" step="0.01" min="1" defaultValue={org.voucherLimit} className="input" />
-            <p className="mt-1 text-xs text-muted">Payment Voucher + Honour Certificate. From this amount: Request Form + Honour Certificate</p>
           </div>
           <div>
             <label className="label">SDA voucher from</label>
             <input name="sdaThreshold" type="number" step="0.01" min="1" defaultValue={org.sdaThreshold} className="input" />
-            <p className="mt-1 text-xs text-muted">Request Form + SDA voucher. Treasurer records the payment first</p>
           </div>
         </div>
         <div><label className="label">Tagline</label><input name="tagline" defaultValue={org.tagline ?? ""} className="input" placeholder="Shown on the sign-in page" /></div>
