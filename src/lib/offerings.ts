@@ -14,6 +14,8 @@ export * from "./offering-math";
 /* ------------------------------------------------------------------ */
 export const ymd = (d: Date) => d.toISOString().slice(0, 10);
 export const dayStart = (s: string) => new Date(`${s}T00:00:00.000Z`);
+/** Today as YYYY-MM-DD (the church's local day) */
+export const todayYmd = (now = new Date()) => ymd(new Date(Date.UTC(now.getFullYear(), now.getMonth(), now.getDate())));
 export const isYmd = (v?: string | null) => !!v && /^\d{4}-\d{2}-\d{2}$/.test(v) && !Number.isNaN(dayStart(v).getTime());
 
 /** Every Saturday in a month (1-12) */

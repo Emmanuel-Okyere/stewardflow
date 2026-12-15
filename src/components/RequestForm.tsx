@@ -130,7 +130,7 @@ export function RequestForm({
             ) : null}
             <div>
               <label className="label">{income ? "Date received" : "Needed by"}</label>
-              <input name="neededBy" type="date" defaultValue={initial?.neededBy ?? ""} className="input" />
+              <input name="neededBy" type="date" defaultValue={initial?.neededBy ?? ""} max={income ? new Date().toISOString().slice(0, 10) : undefined} className="input" />
             </div>
           </div>
           {expense && (

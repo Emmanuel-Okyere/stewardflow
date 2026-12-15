@@ -373,6 +373,7 @@ function settlementData(category: string, s: Settlement | undefined, declared: n
   if (!(amount > 0)) throw new Error("Enter the amount received");
   const date = s?.date ? new Date(s.date) : new Date();
   if (Number.isNaN(date.getTime())) throw new Error("Enter a valid date");
+  if (s?.date && s.date > new Date().toISOString().slice(0, 10)) throw new Error(category === "INCOME" ? "The date received can't be in the future" : "The payment date can't be in the future");
   return {
     settleMethod: method,
     settleRef: ref,

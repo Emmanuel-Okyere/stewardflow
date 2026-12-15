@@ -1,12 +1,15 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
-import { ChevronLeft, ChevronRight, Plus, Printer, Download, CheckCircle2, Circle, CircleDot, Landmark, Building2, Church, HandCoins, ChevronDown } from "lucide-react";
+import { ChevronLeft, ChevronRight, Plus, Printer, Download, CheckCircle2, Circle, CircleDot, Landmark, Building2, Church, HandCoins, ChevronDown, Split, PiggyBank, ArrowUpRight } from "lucide-react";
 import { requireUser } from "@/lib/auth";
 import { requireOrg } from "@/lib/org";
 import { money } from "@/lib/format";
-import { canEnterOfferings, canViewOfferings, incomeRows, lastSabbath, loadMonth, MONTHS, yearTotals, type MonthSheet } from "@/lib/offerings";
+import { canEnterOfferings, canViewOfferings, incomeRows, lastSabbath, MONTHS, todayYmd, yearTotals, type MonthSheet } from "@/lib/offerings";
+import { loadDeposits } from "@/lib/deposits";
 import { PageHeader } from "@/components/ui";
-import { OfferingTabs } from "@/components/offerings/OfferingTabs";
+import { SECTION, SectionBanner } from "@/components/offerings/SheetParts";
+import { DepositsPart } from "@/components/offerings/DepositsPart";
+import { ExpensesPart } from "@/components/offerings/ExpensesPart";
 import { SHARE_COLOR, SplitTag } from "@/components/offerings/SplitTag";
 
 export const metadata = { title: "Offerings" };
@@ -14,14 +17,17 @@ export const metadata = { title: "Offerings" };
 const dayMonth = (d: string) => new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", timeZone: "UTC" }).format(new Date(`${d}T00:00:00Z`));
 const weekday = (d: string) => new Intl.DateTimeFormat("en-GB", { weekday: "short", timeZone: "UTC" }).format(new Date(`${d}T00:00:00Z`));
 
-export default async function Offerings({ searchParams }: { searchParams: Promise<{ month?: string }> }) {
+export default async function Offerings({ searchParams }: { searchParams: Promise<{ month?: string; cat?: string }> }) {
   const user = await requireUser();
   if (!canViewOfferings(user)) redirect("/dashboard");
   const org = await requireOrg();
   const sp = await searchParams;
   const now = new Date();
   const [y, m] = /^\d{4}-\d{2}$/.test(sp.month ?? "") ? sp.month!.split("-").map(Number) as [number, number] : [now.getFullYear(), now.getMonth() + 1];
-  const [sheet, year] = await Promise.all([loadMonth(y, m), yearTotals(y)]);
+  const [book, year] = await Promise.all([loadDeposits(y, m), yearTotals(y)]);
+  const sheet = book.sheet;
+  const today = todayYmd();
+  const cat = book.expenseCategories.some((c) => c.key === sp.cat) ? sp.cat! : null;
   const fmt = (n: number) => money(n, org.currency);
   const canEdit = canEnterOfferings(user);
   const key = (yy: number, mm: number) => `${yy}-${String(mm).padStart(2, "0")}`;
@@ -34,15 +40,13 @@ export default async function Offerings({ searchParams }: { searchParams: Promis
     <>
       <PageHeader
         title="Offerings"
-        subtitle={`Weekly tithes and offerings, and what goes to ${sheet.hasDistrict ? "Conference, District and Local" : "Conference and Local"}`}
+        subtitle="The month's count sheet: offerings, how they are shared, deposits and expenses"
         actions={
           <>
             {canEdit && <Link href={`/offerings/${thisSabbath}`} className="btn-primary"><Plus size={17} /> Record {dayMonth(thisSabbath)}</Link>}
           </>
         }
       />
-
-      <OfferingTabs active="offerings" month={key(y, m)} />
 
       {/* The year at a glance */}
       <div className="card mb-6 p-3">
@@ -79,6 +83,24 @@ export default async function Offerings({ searchParams }: { searchParams: Promis
           <a href={`/api/offerings?month=${key(y, m)}`} className="btn-secondary"><Download size={16} /> Spreadsheet</a>
         </span>
       </div>
+
+      {/* jump between the parts of the sheet */}
+      <nav className="sticky top-0 z-20 -mx-1 mb-6 flex gap-2 overflow-x-auto bg-canvas/85 px-1 py-2 backdrop-blur">
+        {[
+          { id: "offerings", label: "Offerings", value: sheet.total, ...SECTION.offerings },
+          { id: "shares", label: "Income split", value: null, ...SECTION.income },
+          { id: "deposits", label: "Deposits", value: book.depositTotal, ...SECTION.deposits },
+          { id: "expenses", label: "Expenses", value: book.expenseTotal, ...SECTION.expenses },
+        ].map((x, i) => (
+          <a key={x.id} href={`#${x.id}`} className="flex shrink-0 items-center gap-2 rounded-full bg-white px-3 py-1.5 text-sm font-semibold ring-1 ring-line hover:shadow-sm">
+            <span className="grid h-5 w-5 place-items-center rounded-full text-[11px] font-bold text-white" style={{ background: x.color }}>{i + 1}</span>
+            {x.label}
+            {x.value != null && <span className="tabular-nums text-muted">{fmt(x.value)}</span>}
+          </a>
+        ))}
+      </nav>
+
+      <SectionBanner id="offerings" n={1} title="Offerings" sub="Tithes and offerings received at each service" total={fmt(sheet.total)} Icon={HandCoins} {...SECTION.offerings} />
 
       {/* Where the money goes */}
       <div className={`mb-6 grid grid-cols-2 gap-3 ${sheet.hasDistrict ? "xl:grid-cols-4" : "lg:grid-cols-3"}`}>
@@ -129,7 +151,7 @@ export default async function Offerings({ searchParams }: { searchParams: Promis
                   <td className="sticky left-0 z-10 bg-white px-4 py-2 text-xs text-muted">Record a week</td>
                   {sheet.columns.map((c) => (
                     <td key={c.date} className="px-3 py-2 text-right">
-                      {!c.week && <Link href={`/offerings/${c.date}`} className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-xs font-semibold text-brand-600 hover:bg-brand-50"><Plus size={13} /> Record</Link>}
+                      {!c.week && c.date <= today && <Link href={`/offerings/${c.date}`} className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-xs font-semibold text-brand-600 hover:bg-brand-50"><Plus size={13} /> Record</Link>}
                     </td>
                   ))}
                   <td />
@@ -156,12 +178,19 @@ export default async function Offerings({ searchParams }: { searchParams: Promis
         </div>
       </section>
 
+      <SectionBanner id="shares" n={2} title="Income split" sub={sheet.hasDistrict ? "What belongs to Conference, District and the church" : "What belongs to Conference and the church"} Icon={Split} {...SECTION.income} />
       {/* Conference, District and Local income, like the bottom of the count sheet */}
       <div className={`grid gap-6 ${sheet.hasDistrict ? "xl:grid-cols-3" : "lg:grid-cols-2"}`}>
         <IncomeTable title="Conference Income" share="conference" sheet={sheet} fmt={fmt} />
         {sheet.hasDistrict && <IncomeTable title="District Income" share="district" sheet={sheet} fmt={fmt} />}
         <IncomeTable title="Local Income" share="local" sheet={sheet} fmt={fmt} />
       </div>
+
+      <SectionBanner id="deposits" n={3} title="Deposits" sub="What goes to the bank each week" total={fmt(book.depositTotal)} Icon={PiggyBank} {...SECTION.deposits} />
+      <DepositsPart d={book} fmt={fmt} />
+
+      <SectionBanner id="expenses" n={4} title="Expenses" sub="Money paid out, by section and account" total={fmt(cat ? book.expenseCategories.find((c) => c.key === cat)!.total : book.expenseTotal)} Icon={ArrowUpRight} {...SECTION.expenses} />
+      <ExpensesPart d={book} fmt={fmt} cat={cat} hrefFor={(c) => `/offerings?month=${key(y, m)}${c ? `&cat=${encodeURIComponent(c)}` : ""}#expenses`} />
     </>
   );
 }

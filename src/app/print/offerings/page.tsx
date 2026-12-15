@@ -3,10 +3,11 @@ import { requireUser } from "@/lib/auth";
 import { requireOrg } from "@/lib/org";
 import { fileUrl } from "@/lib/storage";
 import { date, money } from "@/lib/format";
-import { canViewOfferings, incomeRows, loadMonth, MONTHS, type MonthSheet } from "@/lib/offerings";
+import { canViewOfferings, incomeRows, MONTHS, type MonthSheet } from "@/lib/offerings";
+import { loadDeposits, type DepositsMonth } from "@/lib/deposits";
 import { PrintButton } from "@/components/PrintButton";
 
-export const metadata = { title: "Monthly income" };
+export const metadata = { title: "Monthly sheet" };
 const dm = (d: string) => new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", timeZone: "UTC" }).format(new Date(`${d}T00:00:00Z`));
 
 export default async function PrintOfferings({ searchParams }: { searchParams: Promise<{ month?: string }> }) {
@@ -16,7 +17,8 @@ export default async function PrintOfferings({ searchParams }: { searchParams: P
   const mp = (await searchParams).month ?? "";
   const now = new Date();
   const [y, m] = /^\d{4}-\d{2}$/.test(mp) ? (mp.split("-").map(Number) as [number, number]) : [now.getFullYear(), now.getMonth() + 1];
-  const s = await loadMonth(y, m);
+  const book = await loadDeposits(y, m);
+  const s = book.sheet;
   const fmt = (n: number) => money(n, org.currency);
   const n = (v: number) => (v ? v.toLocaleString("en-GB", { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : "—");
 
@@ -36,7 +38,7 @@ export default async function PrintOfferings({ searchParams }: { searchParams: P
           )}
           <div className="flex-1">
             <p className="whitespace-pre-line text-[10px] font-bold uppercase leading-tight tracking-wide text-muted">{org.letterhead || org.name}</p>
-            <h1 className="mt-1 text-xl font-extrabold uppercase">Income for {MONTHS[m - 1]}, {y}</h1>
+            <h1 className="mt-1 text-xl font-extrabold uppercase">Monthly sheet for {MONTHS[m - 1]}, {y}</h1>
           </div>
           <p className="text-right text-[10px] text-muted">Prepared {date(new Date(), true)}<br />by {user.name}</p>
         </header>
@@ -73,6 +75,8 @@ export default async function PrintOfferings({ searchParams }: { searchParams: P
           <Block title="Local Income" share="local" s={s} n={n} />
         </div>
         <p className="mt-3 text-[11px]"><b>Due to Conference:</b> {fmt(s.shares.conference)}{s.hasDistrict && <> · <b>Due to District:</b> {fmt(s.shares.district)}</>} · <b>Local:</b> {fmt(s.shares.local)}</p>
+
+        <BookPrint d={book} n={n} />
 
         <div className="mt-10 grid grid-cols-3 gap-8 text-[10px]">
           {["Treasurer", "Assistant Treasurer", "Auditor"].map((l) => (
@@ -111,5 +115,64 @@ function Block({ title, share, s, n }: { title: string; share: "local" | "confer
         </tr>
       </tbody>
     </table></div>
+  );
+}
+
+/** Deposits and expenses, as on the bottom half of the count sheet */
+function BookPrint({ d, n }: { d: DepositsMonth; n: (v: number) => string }) {
+  const Head = ({ first }: { first: string }) => (
+    <thead><tr className="border-b border-ink text-left text-[10px] uppercase tracking-wide text-muted">
+      <th className="w-[30%] py-0.5 font-semibold">{first}</th>
+      {d.dates.map((x, i) => <th key={x} className="text-right font-semibold">Week {i + 1}</th>)}
+      <th className="text-right font-semibold">Total</th>
+    </tr></thead>
+  );
+  const Row = ({ label, cells, total, bold, indent }: { label: string; cells: number[]; total: number; bold?: boolean; indent?: boolean }) => (
+    <tr className={`border-b border-line ${bold ? "font-bold" : ""}`}>
+      <td className={`py-0.5 ${indent ? "pl-3 italic text-muted" : ""}`}>{label}</td>
+      {cells.map((v, i) => <td key={i} className="text-right tabular-nums">{v ? n(v) : ""}</td>)}
+      <td className="text-right font-semibold tabular-nums">{n(total)}</td>
+    </tr>
+  );
+  const aux = d.deposits.find((x) => x.key === "auxiliary")!;
+  return (
+    <>
+      {d.funds.map((f) => (
+        <div key={f.id} className="block mt-5"><p className="mb-1 font-bold uppercase tracking-wider">{f.name}</p>
+          <table className="w-full"><Head first="" /><tbody><Row label="Income" cells={f.income} total={f.totalIn} /></tbody></table>
+        </div>
+      ))}
+      {d.auxRows.length > 0 && (
+        <div className="block mt-5"><p className="mb-1 font-bold uppercase tracking-wider">Auxiliary income</p>
+          <table className="w-full"><Head first="Department" /><tbody>
+            {d.auxRows.map((r) => <Row key={r.key} label={r.label} cells={r.cells} total={r.total} />)}
+            <Row label="Total" cells={aux.cells} total={aux.total} bold />
+          </tbody></table>
+        </div>
+      )}
+      <div className="block mt-5"><p className="mb-1 font-bold uppercase tracking-wider">Deposits</p>
+        <table className="w-full"><Head first="Deposit" /><tbody>
+          {d.deposits.flatMap((x) => [
+            <Row key={x.key} label={x.label} cells={x.cells} total={x.total} />,
+            ...(x.key === "church" && d.district.total > 0 ? [<Row key="district" label="District Deposit" cells={d.district.cells} total={d.district.total} indent />] : []),
+          ])}
+          <Row label="Total to bank" cells={d.depositCells} total={d.depositTotal} bold />
+        </tbody></table>
+      </div>
+      {d.expenseCategories.filter((c) => c.total > 0).map((c) => (
+        <div key={c.key} className="block mt-5"><p className="mb-1 font-bold uppercase tracking-wider">{c.label}</p>
+          <table className="w-full"><Head first={c.key === "departmental" || c.key === "auxiliary" ? "Department" : "Item"} /><tbody>
+            {c.lines.map((l) => <Row key={l.key} label={`${l.label} (${l.accounts.join(", ")})`} cells={l.cells} total={l.total} />)}
+            <Row label={`Total ${c.short.toLowerCase()}`} cells={c.cells} total={c.total} bold />
+          </tbody></table>
+        </div>
+      ))}
+      {d.expenseTotal > 0 && (
+        <div className="block mt-5"><table className="w-full"><Head first="Expenses" /><tbody>
+          {d.expenseAccounts.map((a) => <tr key={a.name} className="border-b border-line"><td className="py-0.5">Paid from {a.name}</td>{d.dates.map((x) => <td key={x} />)}<td className="text-right font-semibold tabular-nums">{n(a.total)}</td></tr>)}
+          <Row label="Total paid out" cells={d.expenseCells} total={d.expenseTotal} bold />
+        </tbody></table></div>
+      )}
+    </>
   );
 }

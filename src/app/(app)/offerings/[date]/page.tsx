@@ -5,7 +5,7 @@ import { requireUser } from "@/lib/auth";
 import { requireOrg } from "@/lib/org";
 import { db } from "@/lib/db";
 import { date as fmtDate } from "@/lib/format";
-import { canEnterOfferings, canViewOfferings, dayStart, departmentIncomeFor, isYmd, ymd } from "@/lib/offerings";
+import { canEnterOfferings, canViewOfferings, dayStart, departmentIncomeFor, isYmd, lastSabbath, todayYmd, ymd } from "@/lib/offerings";
 import { PageHeader } from "@/components/ui";
 import { SubmitButton } from "@/components/SubmitButton";
 import { WeekForm } from "@/components/offerings/WeekForm";
@@ -54,7 +54,8 @@ export default async function OfferingWeekPage({ params, searchParams }: { param
       }
 
   const step = (days: number) => { const d = dayStart(date); d.setUTCDate(d.getUTCDate() + days); return ymd(d); };
-  const locked = !!week?.confirmedAt || !canEdit;
+  const future = date > todayYmd();
+  const locked = !!week?.confirmedAt || !canEdit || future;
 
   return (
     <>
@@ -72,7 +73,9 @@ export default async function OfferingWeekPage({ params, searchParams }: { param
           <div className="flex items-center gap-1">
             <Link href={`/offerings/${step(-7)}`} className="btn-secondary !px-2.5" aria-label="Previous week"><ChevronLeft size={17} /></Link>
             <Link href={`/offerings?month=${date.slice(0, 7)}`} className="btn-secondary"><CalendarDays size={16} /> Month</Link>
-            <Link href={`/offerings/${step(7)}`} className="btn-secondary !px-2.5" aria-label="Next week"><ChevronRight size={17} /></Link>
+            {step(7) <= todayYmd()
+              ? <Link href={`/offerings/${step(7)}`} className="btn-secondary !px-2.5" aria-label="Next week"><ChevronRight size={17} /></Link>
+              : <span className="btn-secondary pointer-events-none !px-2.5 opacity-40" aria-hidden><ChevronRight size={17} /></span>}
           </div>
         }
       />
@@ -85,7 +88,16 @@ export default async function OfferingWeekPage({ params, searchParams }: { param
         </div>
       )}
 
+      {future && !week ? (
+        <div className="card flex flex-col items-center gap-2 p-10 text-center">
+          <CalendarDays size={28} className="text-brand-600" />
+          <p className="font-bold">This service hasn&apos;t happened yet</p>
+          <p className="max-w-sm text-sm text-muted">Offerings can be recorded on {longDate(date)} or after.</p>
+          <Link href={`/offerings/${lastSabbath()}`} className="btn-secondary mt-2">Go to the latest service</Link>
+        </div>
+      ) : (
       <WeekForm key={`${date}-${week?.updatedAt?.getTime() ?? 0}`} date={date} items={list} initial={initial} locked={locked} currency={org.currency} notes={week?.notes ?? ""} fromDepartments={fromDepartments} prefilled={prefilled} />
+      )}
 
       {canEdit && week && (
         <div className="mt-6 flex flex-wrap gap-2">

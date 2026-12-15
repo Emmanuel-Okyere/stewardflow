@@ -74,6 +74,8 @@ export async function saveRequest(_: unknown, fd: FormData): Promise<{ error?: s
     if (!ALLOWED.test(f.type)) return { error: `${f.name}: only images, PDF, Word, Excel or CSV files are allowed` };
   }
 
+  if (type.category === "INCOME" && neededByRaw && neededByRaw > new Date().toISOString().slice(0, 10))
+    return { error: "The date received can't be in the future" };
   if (intent === "submit") {
     if (type.hasAmount && amount <= 0) return { error: "Enter an amount greater than zero" };
     if (!user.signatureKey) return { error: "Add your signature in My profile before submitting" };

@@ -54,7 +54,7 @@ export function SettlementFields({
         </div>
         <div>
           <label className="label">Date</label>
-          <input name="settleDate" type="date" defaultValue={today} className="input" />
+          <input name="settleDate" type="date" defaultValue={today} max={new Date().toISOString().slice(0, 10)} className="input" />
         </div>
       </div>
       <div>

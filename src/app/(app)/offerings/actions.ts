@@ -3,7 +3,7 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { requireUser } from "@/lib/auth";
 import { db } from "@/lib/db";
-import { canEnterOfferings, dayStart, evalAmount, isYmd } from "@/lib/offerings";
+import { canEnterOfferings, dayStart, evalAmount, isYmd, todayYmd } from "@/lib/offerings";
 
 type R = { error?: string; ok?: string } | null;
 
@@ -13,6 +13,7 @@ export async function saveWeek(_: R, fd: FormData): Promise<R> {
   if (!canEnterOfferings(user)) return { error: "Only the treasury can record offerings" };
   const date = String(fd.get("date") || "");
   if (!isYmd(date)) return { error: "Choose the service date" };
+  if (date > todayYmd()) return { error: "This service hasn't happened yet. Offerings can only be recorded on or after the day" };
   const confirm = fd.get("intent") === "confirm";
 
   const existing = await db.offeringWeek.findUnique({ where: { date: dayStart(date) } });
