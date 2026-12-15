@@ -4,7 +4,7 @@ import { requireUser } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { requireOrg } from "@/lib/org";
 import { money, date } from "@/lib/format";
-import { approverIds, canReview, dueInfo, officerDepartments, planTotals, seesAllPlanning } from "@/lib/planning";
+import { canReview, dueInfo, officerDepartments, planTotals, seesAllPlanning } from "@/lib/planning";
 import { Empty, PageHeader } from "@/components/ui";
 import { SubmitButton } from "@/components/SubmitButton";
 import { DueChip, PlanStatus } from "@/components/plans/chips";
@@ -48,8 +48,7 @@ export default async function Plans({ searchParams }: { searchParams: Promise<{ 
   const waiting: { plan: (typeof plans)[number]; why: string }[] = [];
   const [budgetReviewer, programmeReviewer] = await Promise.all([canReview(user, "BUDGET"), canReview(user, "PROGRAMME")]);
   for (const p of plans) {
-    if (p.status === "SUBMITTED" && (await approverIds(p.departmentId, p.preparedById)).includes(user.id)) waiting.push({ plan: p, why: "Your approval" });
-    if (p.status === "IN_REVIEW") {
+    if (p.status === "IN_REVIEW" || p.status === "SUBMITTED") {
       if (!p.budgetReviewedAt && p.budgetLines.length && budgetReviewer) waiting.push({ plan: p, why: "Budget review" });
       if (!p.programmesReviewedAt && p._count.programmes && programmeReviewer) waiting.push({ plan: p, why: "Programme review" });
     }

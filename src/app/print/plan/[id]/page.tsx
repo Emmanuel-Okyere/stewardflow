@@ -23,7 +23,12 @@ export default async function PrintPlan({ params }: { params: Promise<{ id: stri
     },
   });
   if (!plan || !canSeeDepartment(user, plan.departmentId)) notFound();
-  const elder = plan.elderById ? await db.user.findUnique({ where: { id: plan.elderById }, select: { name: true } }) : null;
+  const ids = [plan.elderById, plan.budgetReviewedById, plan.programmesReviewedById].filter(Boolean) as string[];
+  const signers = await db.user.findMany({ where: { id: { in: ids } }, select: { id: true, name: true, signatureKey: true } });
+  const who = (id: string | null) => signers.find((u) => u.id === id) ?? null;
+  const elder = who(plan.elderById);
+  const fin = plan.budgetReviewedAt ? who(plan.budgetReviewedById) : null;
+  const prog = plan.programmesReviewedAt ? who(plan.programmesReviewedById) : null;
   const t = planTotals(plan.budgetLines);
   const fmt = (n: number) => money(n, org.currency);
   const reviewed = ["IN_REVIEW", "FINALIZED"].includes(plan.status);
@@ -32,7 +37,7 @@ export default async function PrintPlan({ params }: { params: Promise<{ id: stri
       <dl className="mb-4 grid grid-cols-[130px_1fr] gap-y-1">
         <dt>Department:</dt><dd className="text-[#1b2a6b]">{plan.department.name}</dd>
         <dt>Prepared by:</dt><dd className="text-[#1b2a6b]">{plan.preparedBy.name}</dd>
-        <dt>Status:</dt><dd className="text-[#1b2a6b]">{plan.status === "FINALIZED" ? "Final (reviewed by committees)" : plan.status === "IN_REVIEW" ? "In committee review" : plan.status === "SUBMITTED" ? "With Elder in Charge" : "Draft"}</dd>
+        <dt>Status:</dt><dd className="text-[#1b2a6b]">{plan.status === "FINALIZED" ? "Final (reviewed by committees)" : plan.status === "IN_REVIEW" ? "In committee review" : plan.status === "SUBMITTED" ? "In committee review" : plan.status === "RETURNED" ? "Returned for changes" : "Draft"}</dd>
       </dl>
       {plan.objectives && (<><h2 className="mt-4 font-bold uppercase">Objectives</h2><p className="whitespace-pre-wrap">{plan.objectives}</p></>)}
 
@@ -75,7 +80,9 @@ export default async function PrintPlan({ params }: { params: Promise<{ id: stri
       <SignOff
         people={[
           { label: "Prepared by", name: plan.preparedBy.name, signatureKey: plan.preparedBy.signatureKey, at: plan.submittedAt },
-          { label: "Elder in Charge", name: plan.elderSignatureKey ? elder?.name ?? null : null, signatureKey: plan.elderSignatureKey, at: plan.elderSignatureKey ? plan.elderAt : null },
+          ...(plan.elderSignatureKey ? [{ label: "Elder in Charge", name: elder?.name ?? null, signatureKey: plan.elderSignatureKey, at: plan.elderAt }] : []),
+          ...(plan.budgetLines.length ? [{ label: "Finance Committee", name: fin?.name ?? null, signatureKey: fin?.signatureKey ?? null, at: fin ? plan.budgetReviewedAt : null }] : []),
+          ...(plan.programmes.length ? [{ label: "Programmes Committee", name: prog?.name ?? null, signatureKey: prog?.signatureKey ?? null, at: prog ? plan.programmesReviewedAt : null }] : []),
         ]}
       />
     </PaperShell>

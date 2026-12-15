@@ -31,14 +31,16 @@ export const canSeeDepartment = (u: CurrentUser, departmentId: string) =>
 export const seesAllPlanning = (u: CurrentUser) => u.hasOversight || u.canViewReports || u.committeeKinds.length > 0;
 
 /**
- * Committee reviews come from committee members. Admins step in only when that committee has
- * no members yet, so plans never get stuck.
+ * Budget & Programmes go straight to the committees (no Elder in Charge step):
+ * the Finance Committee reviews the budget, the Programmes Committee the programmes.
+ * Administrators can review both, so plans keep moving while the new committees take office.
  */
 export async function canReview(u: CurrentUser, kind: "BUDGET" | "PROGRAMME") {
-  if (u.committeeKinds.includes(kind)) return true;
-  if (!u.isAdmin) return false;
-  return (await db.committeeMember.count({ where: { committee: { kind } } })) === 0;
+  return u.isAdmin || u.committeeKinds.includes(kind);
 }
+
+/** True when the person is reviewing only because they are an administrator */
+export const reviewsAsAdmin = (u: CurrentUser, kind: "BUDGET" | "PROGRAMME") => u.isAdmin && !u.committeeKinds.includes(kind);
 
 /**
  * Who approves a department's plan or report: its Elder in Charge, else First Elder(s),
@@ -97,9 +99,9 @@ export function planTotals(lines: Line[]) {
 
 export const PLAN_STATUS: Record<string, { label: string; cls: string }> = {
   DRAFT: { label: "Draft", cls: "bg-slate-100 text-slate-600" },
-  SUBMITTED: { label: "With Elder in Charge", cls: "bg-amber-50 text-amber-700 ring-1 ring-amber-200" },
+  SUBMITTED: { label: "With the committees", cls: "bg-violet-50 text-violet-700 ring-1 ring-violet-200" },
   RETURNED: { label: "Returned", cls: "bg-sky-50 text-sky-700 ring-1 ring-sky-200" },
-  IN_REVIEW: { label: "Committee review", cls: "bg-violet-50 text-violet-700 ring-1 ring-violet-200" },
+  IN_REVIEW: { label: "With the committees", cls: "bg-violet-50 text-violet-700 ring-1 ring-violet-200" },
   FINALIZED: { label: "Final", cls: "bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200" },
   APPROVED: { label: "Approved", cls: "bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200" },
   MISSING: { label: "Not started", cls: "bg-rose-50 text-rose-700 ring-1 ring-rose-200" },
@@ -165,7 +167,7 @@ export async function periodFinancials(departmentId: string, start: Date, end: D
   };
 }
 
-/** Plans and reports waiting on this person: Elder in Charge approvals and committee reviews */
+/** Plans and reports waiting on this person: committee reviews of plans, Elder in Charge approval of reports */
 export async function planningQueue(u: CurrentUser) {
   const [plans, reports] = await Promise.all([
     db.deptPlan.findMany({
@@ -177,13 +179,12 @@ export async function planningQueue(u: CurrentUser) {
   const items: { href: string; title: string; subtitle: string; why: string; color: string; at: Date | null }[] = [];
   const [budgetReviewer, programmeReviewer] = await Promise.all([canReview(u, "BUDGET"), canReview(u, "PROGRAMME")]);
   for (const p of plans) {
-    if (p.status === "SUBMITTED" && (await approverIds(p.departmentId, p.preparedById)).includes(u.id))
-      items.push({ href: `/plans/${p.id}`, title: p.department.name, subtitle: p.cycle.title, why: "Approve plan", color: p.department.color, at: p.submittedAt });
-    if (p.status === "IN_REVIEW") {
+    // older plans submitted before the Elder in Charge step was removed are treated as in review
+    if (p.status === "IN_REVIEW" || p.status === "SUBMITTED") {
       if (!p.budgetReviewedAt && p._count.budgetLines && budgetReviewer)
-        items.push({ href: `/plans/${p.id}`, title: p.department.name, subtitle: p.cycle.title, why: "Review budget", color: p.department.color, at: p.elderAt });
+        items.push({ href: `/plans/${p.id}`, title: p.department.name, subtitle: p.cycle.title, why: "Review budget", color: p.department.color, at: p.submittedAt });
       if (!p.programmesReviewedAt && p._count.programmes && programmeReviewer)
-        items.push({ href: `/plans/${p.id}`, title: p.department.name, subtitle: p.cycle.title, why: "Review programmes", color: p.department.color, at: p.elderAt });
+        items.push({ href: `/plans/${p.id}`, title: p.department.name, subtitle: p.cycle.title, why: "Review programmes", color: p.department.color, at: p.submittedAt });
     }
   }
   for (const r of reports) {

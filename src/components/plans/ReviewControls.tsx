@@ -2,16 +2,16 @@
 import { StickyForm } from "@/components/StickyForm";
 import { useActionState, useState } from "react";
 import { Check, Minus, X, CalendarClock, ThumbsUp, ThumbsDown, Undo2, CheckCircle2 } from "lucide-react";
-import { completeReview, elderDecidePlan, reviewBudgetLine, reviewProgramme } from "@/app/(app)/plans/actions";
+import { completeReview, returnPlan, reviewBudgetLine, reviewProgramme } from "@/app/(app)/plans/actions";
 import { Flash } from "../ui";
 import { SubmitButton } from "../SubmitButton";
 
 type Action = (s: { error?: string; ok?: string } | null, fd: FormData) => Promise<{ error?: string; ok?: string } | null>;
 
-/** Elder in Charge (or report approver): approve or return with a comment */
+/** Report approver (Elder in Charge): approve or return with a comment */
 export function ApproveOrReturn({
-  idName, id, action = elderDecidePlan as Action, approveLabel = "Approve", note,
-}: { idName: string; id: string; action?: Action; approveLabel?: string; note?: string }) {
+  idName, id, action, approveLabel = "Approve", note,
+}: { idName: string; id: string; action: Action; approveLabel?: string; note?: string }) {
   const [state, act] = useActionState(action, null);
   if (state?.ok) return <Flash ok={state.ok} />;
   return (
@@ -27,6 +27,31 @@ export function ApproveOrReturn({
         <textarea name="comment" rows={3} className="input" placeholder="Comment (required to return)" />
         <SubmitButton name="decision" value="APPROVE" className="btn-primary w-full !py-3" confirm={`${approveLabel}?`}><CheckCircle2 size={17} /> {approveLabel}</SubmitButton>
         <SubmitButton name="decision" value="RETURN" className="btn-secondary w-full" confirm="Return this for changes?"><Undo2 size={16} /> Return for changes</SubmitButton>
+      </div>
+    </StickyForm>
+  );
+}
+
+/** Finance or Programmes Committee: send the whole plan back to the department */
+export function ReturnPlan({ planId }: { planId: string }) {
+  const [state, act] = useActionState(returnPlan, null);
+  const [open, setOpen] = useState(false);
+  if (state?.ok) return <Flash ok={state.ok} />;
+  if (!open)
+    return (
+      <button type="button" onClick={() => setOpen(true)} className="btn-ghost w-full justify-center text-sm text-sky-700">
+        <Undo2 size={15} /> Return the plan to the department
+      </button>
+    );
+  return (
+    <StickyForm action={act} className="space-y-2 rounded-xl bg-sky-50/60 p-3 ring-1 ring-sky-200">
+      <Flash error={state?.error} />
+      <input type="hidden" name="planId" value={planId} />
+      <label className="label !text-sky-900">What needs to change?</label>
+      <textarea name="comment" rows={3} required className="input" placeholder="e.g. Split the Youth Week budget by item" />
+      <div className="flex gap-2">
+        <button type="button" onClick={() => setOpen(false)} className="btn-ghost flex-1">Cancel</button>
+        <SubmitButton className="btn-secondary flex-1" confirm="Return this plan to the department? Reviews done so far will be cleared."><Undo2 size={15} /> Return</SubmitButton>
       </div>
     </StickyForm>
   );

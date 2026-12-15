@@ -3,7 +3,7 @@ import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { db } from "@/lib/db";
 import { requireUser } from "@/lib/auth";
-import { approverIds, canReview, committeeMemberIds, isOfficerOf, planTotals } from "@/lib/planning";
+import { canReview, committeeMemberIds, isOfficerOf, planTotals } from "@/lib/planning";
 import { queueNotices, type Notice } from "@/lib/notify";
 import { appUrl, button, esc } from "@/lib/mail";
 import { money } from "@/lib/format";
@@ -104,7 +104,15 @@ export async function savePlan(_: R, fd: FormData): Promise<R> {
       where: { id: plan.id },
       data: {
         objectives: s(fd, "objectives") || null,
-        ...(submit ? { status: "SUBMITTED", submittedAt: new Date(), preparedById: user.id } : {}),
+        // straight to the committees: Finance for the budget, Programmes for the programmes
+        ...(submit
+          ? {
+              status: "IN_REVIEW", submittedAt: new Date(), preparedById: user.id,
+              elderById: null, elderAt: null, elderComment: null, elderSignatureKey: null,
+              budgetReviewedAt: lines.length ? null : new Date(), budgetReviewedById: null,
+              programmesReviewedAt: progs.length ? null : new Date(), programmesReviewedById: null,
+            }
+          : {}),
       },
     });
     await tx.planNote.create({ data: { planId: plan.id, userId: user.id, action: submit ? "SUBMITTED" : "EDITED" } });
@@ -114,11 +122,18 @@ export async function savePlan(_: R, fd: FormData): Promise<R> {
     const org = await requireOrg();
     const total = lines.reduce((a, l) => a + Number(l.requested || 0), 0);
     const link = appUrl(`/plans/${plan.id}`);
-    queueNotices((await approverIds(plan.departmentId, user.id)).map((id) =>
-      notice(id, "plan_submitted", `${plan.department.name}: ${plan.cycle.title} for your approval`,
-        `<p><b>${esc(user.name)}</b> submitted the <b>${esc(plan.department.name)}</b> plan for <b>${esc(plan.cycle.title)}</b>:
-         ${progs.length} programme${progs.length === 1 ? "" : "s"}, budget ${money(total, org.currency)}.</p>`,
-        `${plan.department.name} submitted its ${plan.cycle.title} (${money(total, org.currency)}) for your approval.`, link)));
+    const [finance, programmes] = await Promise.all([
+      lines.length ? committeeMemberIds("BUDGET") : Promise.resolve([] as string[]),
+      progs.length ? committeeMemberIds("PROGRAMME") : Promise.resolve([] as string[]),
+    ]);
+    const parts = new Map<string, string[]>();
+    for (const id of finance) parts.set(id, [...(parts.get(id) ?? []), `the budget (${money(total, org.currency)})`]);
+    for (const id of programmes) parts.set(id, [...(parts.get(id) ?? []), `${progs.length} programme${progs.length === 1 ? "" : "s"}`]);
+    queueNotices([...parts].filter(([id]) => id !== user.id).map(([id, what]) =>
+      notice(id, "plan_review", `For review: ${plan.department.name} ${plan.cycle.title}`,
+        `<p><b>${esc(user.name)}</b> submitted the <b>${esc(plan.department.name)}</b> plan for <b>${esc(plan.cycle.title)}</b>.
+         Please review ${esc(what.join(" and "))}.</p>`,
+        `${plan.department.name} ${plan.cycle.title}: please review ${what.join(" and ")}.`, link)));
     done();
     redirect(`/plans/${plan.id}`);
   }
@@ -126,61 +141,31 @@ export async function savePlan(_: R, fd: FormData): Promise<R> {
   return { ok: "Draft saved" };
 }
 
-/* ------------------------------ Elder in Charge ------------------------------ */
+/* ------------------------------ Return for changes ------------------------------ */
 
-export async function elderDecidePlan(_: R, fd: FormData): Promise<R> {
+/** Either committee (or an administrator) can send the whole plan back to the department */
+export async function returnPlan(_: R, fd: FormData): Promise<R> {
   const user = await requireUser();
   const plan = await loadPlan(s(fd, "planId"));
-  if (plan.status !== "SUBMITTED") return { error: "This plan isn't waiting for approval" };
-  const allowed = await approverIds(plan.departmentId, plan.preparedById);
-  if (!allowed.includes(user.id)) return { error: "You're not the approver for this department" };
-  const decision = s(fd, "decision");
-  const comment = s(fd, "comment") || null;
-  if (decision === "RETURN" && !comment) return { error: "Say what needs to change" };
-  if (decision === "APPROVE" && !user.signatureKey) return { error: "Add your signature in My profile first" };
-
-  const noBudget = plan.budgetLines.length === 0;
-  const noProgs = plan.programmes.length === 0;
-  const now = new Date();
-  const status = decision === "RETURN" ? "RETURNED" : noBudget && noProgs ? "FINALIZED" : "IN_REVIEW";
+  if (!["IN_REVIEW", "SUBMITTED"].includes(plan.status)) return { error: "This plan isn't with the committees" };
+  if (!(await canReview(user, "BUDGET")) && !(await canReview(user, "PROGRAMME"))) return { error: "Only the Finance or Programmes Committee can return a plan" };
+  const comment = s(fd, "comment");
+  if (!comment) return { error: "Say what needs to change" };
   await db.$transaction([
     db.deptPlan.update({
       where: { id: plan.id },
       data: {
-        status,
-        elderById: user.id,
-        elderAt: now,
-        elderComment: comment,
-        elderSignatureKey: decision === "APPROVE" ? user.signatureKey : null,
-        ...(decision === "APPROVE" && noBudget ? { budgetReviewedAt: now } : {}),
-        ...(decision === "APPROVE" && noProgs ? { programmesReviewedAt: now } : {}),
-        ...(status === "FINALIZED" ? { finalizedAt: now } : {}),
+        status: "RETURNED", elderById: user.id, elderAt: new Date(), elderComment: comment, elderSignatureKey: null,
+        budgetReviewedAt: null, budgetReviewedById: null, programmesReviewedAt: null, programmesReviewedById: null,
       },
     }),
-    db.planNote.create({ data: { planId: plan.id, userId: user.id, action: decision === "RETURN" ? "RETURNED" : "APPROVED", note: comment } }),
+    db.planNote.create({ data: { planId: plan.id, userId: user.id, action: "RETURNED", note: comment } }),
   ]);
-
-  const link = appUrl(`/plans/${plan.id}`);
-  const notices: Notice[] = [
-    notice(plan.preparedById, "plan_elder",
-      decision === "RETURN" ? `Returned: ${plan.department.name} ${plan.cycle.title}` : `Approved by ${user.name}: ${plan.department.name} ${plan.cycle.title}`,
-      decision === "RETURN"
-        ? `<p>${esc(user.name)} returned your plan for changes:</p><blockquote>${esc(comment ?? "")}</blockquote>`
-        : `<p>${esc(user.name)} approved your plan. It now goes to the committees for review.</p>`,
-      decision === "RETURN" ? `${user.name} returned your ${plan.cycle.title}: ${comment}` : `${user.name} approved your ${plan.cycle.title}; it's now with the committees.`,
-      link),
-  ];
-  if (status === "IN_REVIEW") {
-    const reviewers = new Set([...(noBudget ? [] : await committeeMemberIds("BUDGET")), ...(noProgs ? [] : await committeeMemberIds("PROGRAMME"))]);
-    for (const id of reviewers) {
-      notices.push(notice(id, "plan_review", `For committee review: ${plan.department.name} ${plan.cycle.title}`,
-        `<p>The <b>${esc(plan.department.name)}</b> plan for <b>${esc(plan.cycle.title)}</b> is ready for committee review.</p>`,
-        `${plan.department.name} ${plan.cycle.title} is ready for committee review.`, link));
-    }
-  }
-  queueNotices(notices);
+  queueNotices([notice(plan.preparedById, "plan_returned", `Returned: ${plan.department.name} ${plan.cycle.title}`,
+    `<p>${esc(user.name)} returned your plan for changes:</p><blockquote>${esc(comment)}</blockquote>`,
+    `${user.name} returned your ${plan.cycle.title}: ${comment}`, appUrl(`/plans/${plan.id}`))]);
   done();
-  return { ok: decision === "RETURN" ? "Returned to the department" : "Approved and sent to the committees" };
+  return { ok: "Returned to the department" };
 }
 
 /* ------------------------------ Committees ------------------------------ */
@@ -189,7 +174,7 @@ async function assertReviewable(planId: string, kind: "BUDGET" | "PROGRAMME") {
   const user = await requireUser();
   if (!(await canReview(user, kind))) throw new Error(kind === "BUDGET" ? "Only the Finance Committee can review budgets" : "Only the Programmes Committee can review programmes");
   const plan = await loadPlan(planId);
-  if (plan.status !== "IN_REVIEW") throw new Error("This plan isn't in committee review");
+  if (!["IN_REVIEW", "SUBMITTED"].includes(plan.status)) throw new Error("This plan isn't with the committees");
   if (kind === "BUDGET" && plan.budgetReviewedAt) throw new Error("The budget review is already complete");
   if (kind === "PROGRAMME" && plan.programmesReviewedAt) throw new Error("The programme review is already complete");
   return { user, plan };
@@ -276,7 +261,7 @@ export async function completeReview(_: R, fd: FormData): Promise<R> {
         where: { id: plan.id },
         data: {
           ...(kind === "BUDGET" ? { budgetReviewedAt: now, budgetReviewedById: user.id } : { programmesReviewedAt: now, programmesReviewedById: user.id }),
-          ...(finalize ? { status: "FINALIZED", finalizedAt: now } : {}),
+          ...(finalize ? { status: "FINALIZED", finalizedAt: now } : { status: "IN_REVIEW" }),
         },
       }),
       db.planNote.create({ data: { planId: plan.id, userId: user.id, action: kind === "BUDGET" ? "BUDGET_REVIEWED" : "PROGRAMMES_REVIEWED", note: s(fd, "note") || null } }),
@@ -293,7 +278,7 @@ export async function completeReview(_: R, fd: FormData): Promise<R> {
         ? `Programmes: ${plan.programmes.filter((p) => p.decision === "RECOMMENDED").length} recommended, ${plan.programmes.filter((p) => p.decision === "RESCHEDULED").length} moved, ${plan.programmes.filter((p) => p.decision === "NOT_RECOMMENDED").length} not recommended.`
         : "";
       const link = appUrl(`/plans/${plan.id}`);
-      queueNotices([plan.preparedById, ...(plan.elderById ? [plan.elderById] : [])].map((id) =>
+      queueNotices([plan.preparedById].map((id) =>
         notice(id, "plan_final", `Final: ${plan.department.name} ${plan.cycle.title}`,
           `<p>The committees have finished reviewing the <b>${esc(plan.department.name)}</b> plan.</p><p>${esc(lines)}<br/>${esc(recs)}</p>`,
           `${plan.department.name} ${plan.cycle.title} is final. ${lines}`, link)));

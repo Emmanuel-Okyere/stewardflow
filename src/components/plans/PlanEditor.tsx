@@ -120,10 +120,10 @@ export function PlanEditor({
           <p className="text-xs font-bold uppercase tracking-wider text-muted">Summary</p>
           <p className="mt-2 text-2xl font-extrabold tabular-nums">{fmt(total)}</p>
           <p className="text-sm text-muted">{progs.length} programme{progs.length === 1 ? "" : "s"} · {lines.length} budget line{lines.length === 1 ? "" : "s"}</p>
-          <p className="mt-4 text-xs text-muted">After you submit, your Elder in Charge approves it. Then the Finance Committee reviews the budget and the Programmes Committee reviews the programmes.</p>
+          <p className="mt-4 text-xs text-muted">After you submit, it goes straight to the committees: the Finance Committee reviews the budget and the Programmes Committee reviews the programmes.</p>
         </div>
         {state?.error && <p className="rounded-xl bg-rose-50 px-3 py-2 text-sm font-medium text-rose-700 ring-1 ring-rose-200">{state.error}</p>}
-        <SubmitButton name="intent" value="submit" className="btn-primary w-full !py-3" confirm="Submit this plan for approval?"><Send size={16} /> Submit for approval</SubmitButton>
+        <SubmitButton name="intent" value="submit" className="btn-primary w-full !py-3" confirm="Send this plan to the Finance and Programmes Committees?"><Send size={16} /> Submit to the committees</SubmitButton>
         <SubmitButton name="intent" value="draft" className="btn-secondary w-full" confirm="Save this plan as a draft?"><Save size={16} /> Save draft</SubmitButton>
       </aside>
     </StickyForm>
