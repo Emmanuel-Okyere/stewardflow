@@ -422,7 +422,9 @@ export async function actOnRequest(
     if (decision === "APPROVE" && appr.capturesSettlement) {
       const data = settlementData(req.type.category, settlement, req.amount, userId);
       const { settleAccountId, accountName, splits } = await settlementAccount(tx, req.type.category, settlement, data.settleAmount, req.currency);
-      await tx.request.update({ where: { id: requestId }, data: { ...data, settleAccountId } });
+      // income recorded without a "Date received": take the day the treasury says the money came in
+      const fillReceived = req.type.category === "INCOME" && !req.neededBy ? { neededBy: data.settleDate } : {};
+      await tx.request.update({ where: { id: requestId }, data: { ...data, settleAccountId, ...fillReceived } });
       await saveSplits(tx, requestId, splits);
       const diff = req.type.category === "INCOME" && Math.abs(data.settleAmount - req.amount) >= 0.01;
       await tx.activity.create({
@@ -528,7 +530,10 @@ export async function editPayment(requestId: string, userId: string, settlement:
     // keep who first recorded it; the history records who made the change
     const { settledById: _first, settledAt: _at, ...rest } = data;
     void _first; void _at;
-    await tx.request.update({ where: { id: requestId }, data: { ...rest, settleAccountId } });
+    // income: "Date received" follows the receipt date when it was blank or had been filled from it
+    const sameDay = (a: Date | null, b: Date | null) => !!a && !!b && d(a) === d(b);
+    const syncReceived = category === "INCOME" && (!req.neededBy || sameDay(req.neededBy, req.settleDate)) ? { neededBy: data.settleDate } : {};
+    await tx.request.update({ where: { id: requestId }, data: { ...rest, settleAccountId, ...syncReceived } });
     await saveSplits(tx, requestId, splits);
     await tx.activity.create({
       data: {

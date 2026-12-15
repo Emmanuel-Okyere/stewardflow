@@ -107,7 +107,7 @@ export default async function Plans({ searchParams }: { searchParams: Promise<{ 
                       <form action={startPlan}>
                         <input type="hidden" name="cycleId" value={cycle.id} />
                         <input type="hidden" name="departmentId" value={d.id} />
-                        <SubmitButton className="btn-primary !py-1.5 text-sm">Start plan</SubmitButton>
+                        <SubmitButton className="btn-primary !py-1.5 text-sm" confirm="Start a plan for this department?">Start plan</SubmitButton>
                       </form>
                     ) : (
                       <span className="text-xs text-muted">Cycle closed</span>

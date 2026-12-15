@@ -35,7 +35,7 @@ export async function GET(req: Request) {
     ...(s.hasDistrict ? block("District Income", "district") : []),
     ...block("Local Income", "local"),
     ...d.funds.flatMap((f) => [[], [f.name], ["Income", "", ...f.income.map((v) => v || ""), f.totalIn]]),
-    ...(d.auxRows.length ? [[], ["Auxiliary income"], ...d.auxRows.map((r) => [r.label, "", ...r.cells.map((v) => v || ""), r.total])] : []),
+    ...(d.auxRows.length ? [[], ["Auxiliary income"], ...d.auxRows.map((r) => [r.label, r.department, ...r.cells.map((v) => v || ""), r.total])] : []),
     [], ["Deposits"],
     ...d.deposits.flatMap((x) => [
       [x.label, "", ...x.cells.map((v) => v || ""), x.total],

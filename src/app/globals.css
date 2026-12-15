@@ -136,3 +136,8 @@ body { background: var(--color-canvas); color: var(--color-ink); }
   .no-print { display: none !important; }
   body { background: #fff; }
 }
+
+/* Phones: a long word, picker or chart inside a grid column must never push the page wider than the screen */
+@layer base {
+  .grid > * { min-width: 0; }
+}

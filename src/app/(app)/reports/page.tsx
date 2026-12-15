@@ -155,7 +155,7 @@ export default async function Reports({ searchParams }: { searchParams: Promise<
             <p className="text-xs font-bold uppercase tracking-wider text-muted">{m.label} by {DIMENSIONS[p.by].toLowerCase()}{p.split ? ` and ${DIMENSIONS[p.split].toLowerCase()}` : ""}</p>
             <p className="mt-1 text-base font-bold text-ink sm:text-lg">{headline(p, result, fmt, range)}</p>
           </div>
-          <ActionForm action={saveReport} className="flex w-full items-start gap-2 sm:w-auto" submit={<><Bookmark size={15} /> Save</>} submitClass="btn-secondary !py-2">
+          <ActionForm action={saveReport} confirm="Save this report?" className="flex w-full items-start gap-2 sm:w-auto" submit={<><Bookmark size={15} /> Save</>} submitClass="btn-secondary !py-2">
             <input type="hidden" name="params" value={q} />
             <input name="name" required className="input !py-2 sm:!w-48" placeholder="Name this report" aria-label="Report name" />
           </ActionForm>

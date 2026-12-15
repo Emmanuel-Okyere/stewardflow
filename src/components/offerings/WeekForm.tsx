@@ -59,7 +59,7 @@ export function WeekForm({
   };
 
   return (
-    <StickyForm action={action} className="grid gap-6 xl:grid-cols-[1fr_340px]">
+    <StickyForm action={action} className="grid grid-cols-1 gap-6 xl:grid-cols-[minmax(0,1fr)_340px]">
       <input type="hidden" name="date" value={date} />
       <div className="space-y-4">
         <Flash error={state?.error} />
@@ -138,7 +138,7 @@ export function WeekForm({
           {!locked && available.length > 0 && (
             <div className="flex flex-wrap items-center gap-2 border-t border-dashed border-line bg-canvas/50 px-4 py-3">
               <Plus size={16} className="text-brand-600" />
-              <div className="min-w-[220px] flex-1">
+              <div className="min-w-0 flex-1 basis-56">
                 <SearchSelect value={adding} onChange={(v) => add(v)} className="input !py-2" aria-label="Add an offering">
                   <option value="">Add another offering (e.g. Bible Society, All Night)…</option>
                   {available.map((i) => <option key={i.id} value={i.id}>{i.name}</option>)}
@@ -154,8 +154,8 @@ export function WeekForm({
         </section>
       </div>
 
-      {/* Phones: running total pinned to the bottom while typing */}
-      <div className="fixed inset-x-0 bottom-0 z-30 border-t border-line bg-white/95 px-4 py-2.5 shadow-[0_-8px_24px_-12px_rgba(15,35,56,0.25)] backdrop-blur xl:hidden">
+      {/* Phones: running total pinned to the bottom while typing (not needed once the week is locked) */}
+      {!locked && <div className="fixed inset-x-0 bottom-0 z-30 border-t border-line bg-white/95 px-4 pt-2.5 pb-[calc(0.625rem+env(safe-area-inset-bottom))] shadow-[0_-8px_24px_-12px_rgba(15,35,56,0.25)] backdrop-blur xl:hidden">
         <div className="flex items-baseline gap-2">
           <span className="text-xs font-bold uppercase tracking-wider text-muted">Total</span>
           <span className="ml-auto text-lg font-extrabold tabular-nums">{fmt(total)}</span>
@@ -165,8 +165,7 @@ export function WeekForm({
             <span key={k} className="flex items-center gap-1 whitespace-nowrap"><span className="h-2 w-2 shrink-0 rounded-full" style={{ background: SHARE_COLOR[k] }} />{{ local: "Local", conference: "Conf.", district: "Dist." }[k]} {fmt(shares[k])}</span>
           ))}
         </div>
-      </div>
-      <div className="h-16 xl:hidden" aria-hidden />
+      </div>}
 
       {/* Where the money goes */}
       <aside className="space-y-4 xl:sticky xl:top-6 xl:self-start">
@@ -192,7 +191,7 @@ export function WeekForm({
               <SubmitButton name="intent" value="confirm" className="btn-primary !py-3" confirm="Confirm this week's figures? They'll be locked until reopened.">
                 <CheckCircle2 size={17} /> Save and confirm
               </SubmitButton>
-              <SubmitButton name="intent" value="draft" className="btn-secondary"><Save size={16} /> Save for now</SubmitButton>
+              <SubmitButton name="intent" value="draft" className="btn-secondary" confirm="Save this week's figures for now?"><Save size={16} /> Save for now</SubmitButton>
               {bad.length > 0 && <p className="text-xs text-rose-600">Fix the amount for {bad.map((b) => b.name).join(", ")}</p>}
             </div>
           )}

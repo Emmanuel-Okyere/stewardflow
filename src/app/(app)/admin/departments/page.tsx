@@ -54,7 +54,7 @@ export default async function Departments() {
         </div>
         <section className="card h-fit p-5">
           <h2 className="mb-4 font-bold">Add department</h2>
-          <ActionForm action={saveDepartment} submit="Create department">
+          <ActionForm action={saveDepartment} submit="Create department" confirm="Create this department?">
             <input name="name" required className="input" placeholder="Name, e.g. Youth Ministry" />
             <div className="grid grid-cols-[1fr_64px] gap-2">
               <input name="code" required className="input uppercase" placeholder="Code, e.g. YTH" maxLength={8} />

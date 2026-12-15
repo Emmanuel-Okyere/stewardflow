@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { Landmark, Church, Boxes, PiggyBank, ArrowDownLeft, Info, Clock } from "lucide-react";
 import type { DepositsMonth, Line } from "@/lib/deposits";
 import { Cells, Tile, WeekHeads } from "./SheetParts";
@@ -61,12 +62,24 @@ export function DepositsPart({ d, fmt }: { d: DepositsMonth; fmt: (n: number) =>
           <div className="overflow-x-auto">
             <table className="w-full min-w-[520px] text-sm">
               <thead><tr className="border-b border-line bg-canvas/70 text-left">
-                <th className="px-4 py-2 text-[11px] font-bold uppercase tracking-wider text-muted">Department</th><WeekHeads dates={d.dates} />
+                <th className="px-4 py-2 text-[11px] font-bold uppercase tracking-wider text-muted">Income · Department</th><WeekHeads dates={d.dates} />
                 <th className="px-4 py-2 text-right text-[11px] font-bold uppercase tracking-wider text-muted">Total</th>
               </tr></thead>
               <tbody className="divide-y divide-line">
                 {d.auxRows.map((r) => (
-                  <tr key={r.key}><td className="min-w-[170px] px-4 py-2.5 font-semibold">{r.label}</td><Cells cells={r.cells} fmt={fmt} /><td className="px-4 py-2.5 text-right font-bold tabular-nums">{fmt(r.total)}</td></tr>
+                  <tr key={r.key}>
+                    <td className="min-w-[190px] px-4 py-2.5">
+                      <span className="block font-semibold leading-tight">{r.label}</span>
+                      <span className="mt-0.5 flex flex-wrap items-center gap-x-1.5 text-xs text-muted">
+                        <span>{r.department}</span>
+                        <span aria-hidden>·</span>
+                        {r.records.map((x, i) => (
+                          <span key={x.id}>{i > 0 && ", "}<Link href={`/requests/${x.id}`} className="font-semibold underline decoration-dotted hover:text-ink">{x.refNo}</Link></span>
+                        ))}
+                      </span>
+                    </td>
+                    <Cells cells={r.cells} fmt={fmt} /><td className="px-4 py-2.5 text-right font-bold tabular-nums">{fmt(r.total)}</td>
+                  </tr>
                 ))}
               </tbody>
             </table>

@@ -235,7 +235,7 @@ export default async function PlanPage({ params }: { params: Promise<{ id: strin
               {t.decided < t.total && (
                 <form action={approveRemainingLines}>
                   <input type="hidden" name="planId" value={plan.id} />
-                  <SubmitButton className="btn-ghost w-full text-sm">Approve the rest as requested</SubmitButton>
+                  <SubmitButton className="btn-ghost w-full text-sm" confirm="Approve all the remaining items as requested?">Approve the rest as requested</SubmitButton>
                 </form>
               )}
               <CompleteReviewButton planId={plan.id} kind="BUDGET" ready={t.complete} label="Complete budget review" />
@@ -251,7 +251,7 @@ export default async function PlanPage({ params }: { params: Promise<{ id: strin
               {progsDecided < plan.programmes.length && (
                 <form action={recommendRemainingProgrammes}>
                   <input type="hidden" name="planId" value={plan.id} />
-                  <SubmitButton className="btn-ghost w-full text-sm">Recommend the rest</SubmitButton>
+                  <SubmitButton className="btn-ghost w-full text-sm" confirm="Recommend all the remaining items?">Recommend the rest</SubmitButton>
                 </form>
               )}
               <CompleteReviewButton planId={plan.id} kind="PROGRAMME" ready={progsDecided === plan.programmes.length} label="Complete programme review" />

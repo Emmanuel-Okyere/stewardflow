@@ -111,7 +111,7 @@ export default async function Member({ params, searchParams }: { params: Promise
                     <select name="position" defaultValue={m.position} className="input !w-auto !py-2">
                       {POSITIONS.map((p) => <option key={p} value={p}>{positionLabel[p]}</option>)}
                     </select>
-                    <SubmitButton className="btn-secondary !py-2"><ArrowRightLeft size={15} /> Move</SubmitButton>
+                    <SubmitButton className="btn-secondary !py-2" confirm="Move this member to the chosen department?"><ArrowRightLeft size={15} /> Move</SubmitButton>
                   </form>
                 </li>
               ))}
@@ -123,7 +123,7 @@ export default async function Member({ params, searchParams }: { params: Promise
                 {depts.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
               </SearchSelect>
               <select name="position" className="input !w-auto !py-2">{POSITIONS.map((p) => <option key={p} value={p}>{positionLabel[p]}</option>)}</select>
-              <SubmitButton className="btn-secondary !py-2"><Plus size={15} /> Add</SubmitButton>
+              <SubmitButton className="btn-secondary !py-2" confirm="Add this member to the department?"><Plus size={15} /> Add</SubmitButton>
             </form>
             {history.length > 0 && (
               <details className="mt-4 text-sm">
@@ -153,7 +153,7 @@ export default async function Member({ params, searchParams }: { params: Promise
                 )}
                 <form action={resendInvite}>
                   <input type="hidden" name="id" value={u.id} />
-                  <SubmitButton className="btn-secondary w-full !py-2 text-xs"><Mail size={14} /> {inviteLink ? "Resend invitation" : "Send invitation"}</SubmitButton>
+                  <SubmitButton className="btn-secondary w-full !py-2 text-xs" confirm={inviteLink ? "Send the invitation again?" : "Send an invitation to this member?"}><Mail size={14} /> {inviteLink ? "Resend invitation" : "Send invitation"}</SubmitButton>
                 </form>
               </div>
             )}

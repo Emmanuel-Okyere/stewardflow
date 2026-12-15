@@ -57,8 +57,16 @@ export function RequestForm({
     setShrinking(false);
   }
 
+  // "1,250.50" → 1250.5; on leaving a box the figure is shown with commas
+  const num = (v: string) => Number(String(v).replace(/[,\s]/g, "")) || 0;
+  const pretty = (v: string) => {
+    const t = String(v).replace(/[,\s]/g, "");
+    if (!t || !/^\d*\.?\d*$/.test(t)) return v;
+    const [whole, dec] = t.split(".");
+    return Number(whole || 0).toLocaleString("en-US") + (dec !== undefined ? `.${dec.slice(0, 2).padEnd(2, "0")}` : "");
+  };
   const total = useMemo(
-    () => (type.hasLineItems ? items.reduce((s, i) => s + (Number(i.quantity) || 0) * (Number(i.unitPrice) || 0), 0) : Number(amount) || 0),
+    () => (type.hasLineItems ? items.reduce((s, i) => s + num(i.quantity) * num(i.unitPrice), 0) : num(amount)),
     [items, amount, type.hasLineItems],
   );
   const fmt = (n: number) => new Intl.NumberFormat("en-GH", { style: "currency", currency }).format(n);
@@ -164,9 +172,9 @@ export function RequestForm({
                 <div key={i} className="grid grid-cols-[1fr_1fr_40px] gap-2 px-4 py-3 sm:grid-cols-[1fr_90px_130px_120px_40px] sm:px-5">
                   <input className="input col-span-3 sm:col-span-1" placeholder="Description" value={it.description} onChange={(e) => update(i, "description", e.target.value)} />
                   <input className="input" inputMode="decimal" placeholder="Qty" value={it.quantity} onChange={(e) => update(i, "quantity", e.target.value)} />
-                  <input className="input" inputMode="decimal" placeholder="Unit price" value={it.unitPrice} onChange={(e) => update(i, "unitPrice", e.target.value)} />
+                  <input className="input text-right tabular-nums" inputMode="decimal" placeholder="Unit price" value={it.unitPrice} onChange={(e) => update(i, "unitPrice", e.target.value.replace(/[^\d.,\s]/g, ""))} onBlur={(e) => update(i, "unitPrice", pretty(e.target.value))} />
                   <span className="hidden self-center text-right text-sm font-bold tabular-nums sm:block">
-                    {fmt((Number(it.quantity) || 0) * (Number(it.unitPrice) || 0))}
+                    {fmt(num(it.quantity) * num(it.unitPrice))}
                   </span>
                   <button type="button" aria-label="Remove line" className="grid place-items-center rounded-lg text-muted hover:bg-rose-50 hover:text-rose-600" onClick={() => setItems((x) => (x.length > 1 ? x.filter((_, j) => j !== i) : x))}>
                     <Trash2 size={16} />
@@ -182,7 +190,7 @@ export function RequestForm({
         ) : type.hasAmount ? (
           <section className="card p-5">
             <label className="label">Amount ({currency})</label>
-            <input name="amount" inputMode="decimal" className="input text-lg font-bold" value={amount} onChange={(e) => setAmount(e.target.value)} />
+            <input name="amount" inputMode="decimal" className="input text-lg font-bold tabular-nums" value={amount} onChange={(e) => setAmount(e.target.value.replace(/[^\d.,\s]/g, ""))} onBlur={(e) => setAmount(pretty(e.target.value))} />
           </section>
         ) : null}
 
@@ -251,10 +259,10 @@ export function RequestForm({
           </p>
         </div>
         <div className="flex flex-col gap-2">
-          <SubmitButton name="intent" value="submit" className="btn-primary w-full !py-3">
+          <SubmitButton name="intent" value="submit" className="btn-primary w-full !py-3" confirm="Submit this request for approval?">
             <Send size={16} /> {initial ? "Save & resubmit" : "Submit for approval"}
           </SubmitButton>
-          <SubmitButton name="intent" value="draft" className="btn-secondary w-full">
+          <SubmitButton name="intent" value="draft" className="btn-secondary w-full" confirm="Save this request as a draft?">
             <Save size={16} /> Save as draft
           </SubmitButton>
         </div>

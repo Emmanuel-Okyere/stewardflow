@@ -20,7 +20,7 @@ export default async function NewMember() {
   return (
     <>
       <PageHeader title="Add member" subtitle="They'll get a link to set a password and add their signature." back={{ href: "/admin/members", label: "Members" }} />
-      <ActionForm action={createMember} submit="Create member" className="card max-w-3xl space-y-5 p-5 sm:p-6">
+      <ActionForm action={createMember} confirm="Create this member?" submit="Create member" className="card max-w-3xl space-y-5 p-5 sm:p-6">
         <div className="grid gap-4 sm:grid-cols-[140px_1fr]">
           <div><label className="label">Title</label><input name="title" className="input" placeholder="Elder" /></div>
           <div><label className="label">Full name *</label><input name="name" required className="input" /></div>

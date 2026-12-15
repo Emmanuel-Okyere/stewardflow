@@ -56,14 +56,14 @@ export default async function Committees() {
                   {users.filter((u) => !c.members.some((m) => m.userId === u.id)).map((u) => <option key={u.id} value={u.id}>{u.name}</option>)}
                 </SearchSelect>
                 <label className="flex items-center gap-1.5 text-xs"><input type="checkbox" name="isChair" className="accent-brand-600" /> Chair</label>
-                <SubmitButton className="btn-secondary !py-1.5"><Plus size={14} /> Add</SubmitButton>
+                <SubmitButton className="btn-secondary !py-1.5" confirm="Add this person to the committee?"><Plus size={14} /> Add</SubmitButton>
               </form>
             </section>
           ))}
         </div>
         <section className="card h-fit p-5">
           <h2 className="mb-4 font-bold">New committee</h2>
-          <ActionForm action={saveCommittee} submit="Create committee" className="space-y-3">
+          <ActionForm action={saveCommittee} confirm="Create this committee?" submit="Create committee" className="space-y-3">
             <input name="name" required className="input" placeholder="e.g. Finance Committee" />
             <select name="kind" className="input">
               <option value="BUDGET">Reviews budgets</option>

@@ -52,11 +52,11 @@ export function ApprovalPanel({
           )}
         </div>
         <div className="grid gap-2">
-          <SubmitButton name="decision" value="APPROVE" className="btn-primary !py-3" >
+          <SubmitButton name="decision" value="APPROVE" className="btn-primary !py-3" confirm={`${actionLabel}?`}>
             <CheckCircle2 size={17} /> {actionLabel}
           </SubmitButton>
           <div className="grid grid-cols-2 gap-2">
-            <SubmitButton name="decision" value="RETURN" className="btn-secondary" noValidate>
+            <SubmitButton name="decision" value="RETURN" className="btn-secondary" noValidate confirm="Return this request to the requester for changes?">
               <Undo2 size={16} /> Return
             </SubmitButton>
             <SubmitButton name="decision" value="REJECT" noValidate className="btn-secondary !text-rose-600 hover:!bg-rose-50" confirm="Decline this request? The requester will be notified.">

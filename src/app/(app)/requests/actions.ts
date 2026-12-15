@@ -12,10 +12,13 @@ import { requireOrg } from "@/lib/org";
 
 const ALLOWED = /^(image\/(png|jpe?g|webp|heic|gif)|application\/pdf|application\/vnd\.openxmlformats-officedocument\.(spreadsheetml\.sheet|wordprocessingml\.document)|application\/msword|application\/vnd\.ms-excel|text\/csv)$/;
 
+/** "1,250.50" → 1250.5 (commas and spaces are only for reading) */
+const toNum = (v: unknown) => (typeof v === "string" ? v.replace(/[,\s]/g, "") : v);
+
 const ItemSchema = z.object({
   description: z.string().trim().min(1),
-  quantity: z.coerce.number().positive(),
-  unitPrice: z.coerce.number().min(0),
+  quantity: z.preprocess(toNum, z.coerce.number().positive()),
+  unitPrice: z.preprocess(toNum, z.coerce.number().min(0)),
 });
 
 const msg = (e: unknown) => (e instanceof Error ? e.message : "Something went wrong");
@@ -52,17 +55,20 @@ export async function saveRequest(_: unknown, fd: FormData): Promise<{ error?: s
   let items: z.infer<typeof ItemSchema>[] = [];
   let amount = 0;
   if (type.hasLineItems) {
-    try {
-      const raw = JSON.parse(String(fd.get("items") || "[]")) as unknown[];
-      items = raw
-        .filter((r) => r && typeof r === "object" && String((r as { description?: string }).description ?? "").trim())
-        .map((r) => ItemSchema.parse(r));
-    } catch {
-      return { error: "Each line needs a description, quantity and price" };
+    let raw: { description?: unknown; quantity?: unknown; unitPrice?: unknown }[] = [];
+    try { raw = JSON.parse(String(fd.get("items") || "[]")); } catch { raw = []; }
+    for (const [n, r] of raw.entries()) {
+      const desc = String(r?.description ?? "").trim();
+      const price = String(r?.unitPrice ?? "").trim();
+      if (!desc && !price) continue; // an empty line: ignore it
+      if (!desc) return { error: `Line ${n + 1} has a price but no description. Add what it is for, or remove the line.` };
+      const parsed = ItemSchema.safeParse(r);
+      if (!parsed.success) return { error: `Line ${n + 1} (${desc}): enter a quantity above zero and a unit price, e.g. 1,250.00` };
+      items.push(parsed.data);
     }
     amount = items.reduce((s, i) => s + i.quantity * i.unitPrice, 0);
   } else if (type.hasAmount) {
-    amount = Number(fd.get("amount") || 0);
+    amount = Number(toNum(String(fd.get("amount") || 0))) || 0;
   }
   amount = Math.round(amount * 100) / 100;
 
@@ -77,7 +83,8 @@ export async function saveRequest(_: unknown, fd: FormData): Promise<{ error?: s
   if (type.category === "INCOME" && neededByRaw && neededByRaw > new Date().toISOString().slice(0, 10))
     return { error: "The date received can't be in the future" };
   if (intent === "submit") {
-    if (type.hasAmount && amount <= 0) return { error: "Enter an amount greater than zero" };
+    if (type.hasLineItems && !items.length) return { error: "Add at least one item with a description and a unit price" };
+    if (type.hasAmount && amount <= 0) return { error: type.hasLineItems ? "The items add up to zero. Enter a unit price for at least one item." : "Enter an amount greater than zero" };
     if (!user.signatureKey) return { error: "Add your signature in My profile before submitting" };
   }
 

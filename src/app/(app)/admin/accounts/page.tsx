@@ -55,7 +55,7 @@ export default async function Accounts() {
                         <form action={moveAccount}><input type="hidden" name="id" value={a.id} /><input type="hidden" name="dir" value="down" />
                           <button disabled={i === accounts.length - 1} className="btn-ghost !px-2 !py-1 disabled:opacity-30" aria-label="Move down"><ArrowDown size={14} /></button></form>
                         <form action={toggleAccount}><input type="hidden" name="id" value={a.id} />
-                          <SubmitButton className="btn-ghost !px-2 !py-1"><Power size={14} /> {a.isActive ? "Switch off" : "Switch on"}</SubmitButton></form>
+                          <SubmitButton className="btn-ghost !px-2 !py-1" confirm={a.isActive ? "Switch off this account? It won't be offered for new payments." : "Switch this account back on?"}><Power size={14} /> {a.isActive ? "Switch off" : "Switch on"}</SubmitButton></form>
                         {!st && (
                           <form action={deleteAccount}><input type="hidden" name="id" value={a.id} />
                             <SubmitButton className="btn-ghost !px-2 !py-1 !text-rose-600" confirm={`Delete ${a.name}?`}><Trash2 size={14} /> Delete</SubmitButton></form>
@@ -72,7 +72,7 @@ export default async function Accounts() {
         <section className="card h-fit p-5">
           <h2 className="mb-1 font-bold">Add an account</h2>
           <p className="mb-4 text-sm text-muted">e.g. Main account, Auxiliary, Welfare, Building fund</p>
-          <ActionForm action={saveAccount} submit="Add account">
+          <ActionForm action={saveAccount} submit="Add account" confirm="Add this payment account?">
             <div><label className="label">Name</label><input name="name" required className="input" placeholder="e.g. Building fund" /></div>
             <div><label className="label">Details</label><input name="details" className="input" placeholder="Bank, branch, account number (optional)" /></div>
           </ActionForm>

@@ -63,7 +63,7 @@ export default async function Cycles() {
                       )}
                     </ActionForm>
                     {c.status === "OPEN" && submitted < depts && (
-                      <ActionForm action={sendReminders} submit={<><BellRing size={15} /> Remind {depts - submitted} late</>} submitClass="btn-secondary" className="space-y-2 self-end">
+                      <ActionForm action={sendReminders} confirm="Send reminders to the departments that haven't submitted?" submit={<><BellRing size={15} /> Remind {depts - submitted} late</>} submitClass="btn-secondary" className="space-y-2 self-end">
                         <input type="hidden" name="id" value={c.id} />
                       </ActionForm>
                     )}
@@ -79,7 +79,7 @@ export default async function Cycles() {
           <section className="card p-5">
             <h2 className="mb-1 font-bold">Quarterly reports</h2>
             <p className="mb-4 text-xs text-muted">Creates Q1–Q4 report periods for a year</p>
-            <ActionForm action={createQuarterlyCycles} submit="Create quarters" className="space-y-3">
+            <ActionForm action={createQuarterlyCycles} confirm="Create the quarterly cycles?" submit="Create quarters" className="space-y-3">
               <div className="grid grid-cols-2 gap-2">
                 <div><label className="label">Year</label><input name="year" type="number" defaultValue={year} className="input" /></div>
                 <div><label className="label">Due after quarter (days)</label><input name="dueDays" type="number" defaultValue={14} min={0} max={90} className="input" /></div>
@@ -88,7 +88,7 @@ export default async function Cycles() {
           </section>
           <section className="card p-5">
             <h2 className="mb-4 font-bold">New cycle</h2>
-            <ActionForm action={createCycle} submit="Create cycle" className="space-y-3">
+            <ActionForm action={createCycle} confirm="Create this cycle?" submit="Create cycle" className="space-y-3">
               <select name="kind" className="input"><option value="PLAN">Budget & Programmes</option><option value="REPORT">Departmental report</option></select>
               <input name="title" required className="input" placeholder={`e.g. ${year} Budget & Programmes`} />
               <div className="grid grid-cols-2 gap-2">

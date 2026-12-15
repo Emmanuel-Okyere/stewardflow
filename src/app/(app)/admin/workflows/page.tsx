@@ -47,7 +47,7 @@ export default async function Workflows() {
         <section className="card h-fit p-5">
           <h2 className="mb-1 font-bold">New request type</h2>
           <p className="mb-4 text-xs text-muted">e.g. Cash advance, Welfare support</p>
-          <ActionForm action={saveRequestType} submit="Create">
+          <ActionForm action={saveRequestType} submit="Create" confirm="Create this request type?">
             <input name="name" required className="input" placeholder="Name" />
             <div className="grid grid-cols-2 gap-2">
               <input name="prefix" required maxLength={5} className="input uppercase" placeholder="Prefix e.g. ADV" />

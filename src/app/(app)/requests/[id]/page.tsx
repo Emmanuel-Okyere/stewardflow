@@ -126,7 +126,7 @@ export default async function RequestPage({ params, searchParams }: { params: Pr
             {mine && r.status === "DRAFT" && (
               <form action={submitDraft}>
                 <input type="hidden" name="requestId" value={r.id} />
-                <SubmitButton><Send size={16} /> Submit</SubmitButton>
+                <SubmitButton confirm="Submit this request for approval?"><Send size={16} /> Submit</SubmitButton>
               </form>
             )}
             {(mine || user.isAdmin) && ["DRAFT", "PENDING", "RETURNED"].includes(r.status) && (

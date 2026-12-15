@@ -123,8 +123,8 @@ export function ReportEditor({
           <p className="mt-3 text-xs text-muted">Only fill in what applies. Optional sections you leave empty won't appear on the printed report.</p>
         </div>
         {state?.error && <p className="rounded-xl bg-rose-50 px-3 py-2 text-sm font-medium text-rose-700 ring-1 ring-rose-200">{state.error}</p>}
-        <SubmitButton name="intent" value="submit" className="btn-primary w-full !py-3"><Send size={16} /> Submit for approval</SubmitButton>
-        <SubmitButton name="intent" value="draft" className="btn-secondary w-full"><Save size={16} /> Save draft</SubmitButton>
+        <SubmitButton name="intent" value="submit" className="btn-primary w-full !py-3" confirm="Submit this report for approval?"><Send size={16} /> Submit for approval</SubmitButton>
+        <SubmitButton name="intent" value="draft" className="btn-secondary w-full" confirm="Save this report as a draft?"><Save size={16} /> Save draft</SubmitButton>
       </aside>
     </StickyForm>
   );

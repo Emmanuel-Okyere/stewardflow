@@ -42,10 +42,10 @@ export default async function Outbox({ searchParams }: { searchParams: Promise<{
         actions={
           <>
             {count("QUEUED") > 0 && (
-              <form action={retryMessages}><SubmitButton className="btn-secondary"><Send size={16} /> Send {count("QUEUED")} queued</SubmitButton></form>
+              <form action={retryMessages}><SubmitButton className="btn-secondary" confirm="Send the queued messages now?"><Send size={16} /> Send {count("QUEUED")} queued</SubmitButton></form>
             )}
             {count("FAILED") > 0 && (
-              <form action={retryMessages}><input type="hidden" name="failed" value="1" /><SubmitButton><RotateCcw size={16} /> Retry {count("FAILED")} failed</SubmitButton></form>
+              <form action={retryMessages}><input type="hidden" name="failed" value="1" /><SubmitButton confirm="Try sending the failed messages again?"><RotateCcw size={16} /> Retry {count("FAILED")} failed</SubmitButton></form>
             )}
           </>
         }

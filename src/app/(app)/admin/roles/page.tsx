@@ -52,7 +52,7 @@ export default async function Roles() {
         </ul>
         <section className="card h-fit p-5">
           <h2 className="mb-4 font-bold">New role</h2>
-          <ActionForm action={saveRole} submit="Create role" className="space-y-3">
+          <ActionForm action={saveRole} submit="Create role" confirm="Create this role?" className="space-y-3">
             <input name="name" required className="input" placeholder="e.g. Head Deaconess" />
             <input name="description" className="input" placeholder="Description" />
             <label className="flex items-center gap-2 text-sm"><input type="checkbox" name="oversight" className="accent-brand-600" /> Can see every request</label>

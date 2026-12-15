@@ -142,7 +142,7 @@ export default async function WorkflowEditor({ params }: { params: Promise<{ id:
         <div className="space-y-6">
           <section className="card p-5">
             <h2 className="mb-4 font-bold">Add a step</h2>
-            <ActionForm action={saveStep} submit="Add step" className="space-y-3">
+            <ActionForm action={saveStep} submit="Add step" confirm="Add this step to the route?" className="space-y-3">
               <input type="hidden" name="requestTypeId" value={t.id} />
               <StepFields roles={roles} users={users} label={org.lineManagerLabel} />
             </ActionForm>

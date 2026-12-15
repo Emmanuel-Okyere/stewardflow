@@ -145,7 +145,12 @@ export async function departmentIncomeFor(date: string): Promise<Record<string, 
       type: { category: "INCOME" },
       departmentId: { in: items.map((i) => i.departmentId!) },
       status: { in: ["PENDING", "APPROVED"] },
-      OR: [{ neededBy: { gte: day, lt: next } }, { neededBy: null, submittedAt: { gte: day, lt: next } }],
+      // the day it came in: "Date received", else the treasury's receipt date, else the day it was submitted
+      OR: [
+        { neededBy: { gte: day, lt: next } },
+        { neededBy: null, settleDate: { gte: day, lt: next } },
+        { neededBy: null, settleDate: null, submittedAt: { gte: day, lt: next } },
+      ],
     },
     select: { id: true, refNo: true, title: true, amount: true, settleAmount: true, settledAt: true, status: true, departmentId: true },
     orderBy: { refNo: "asc" },

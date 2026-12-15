@@ -37,7 +37,7 @@ export default async function ChurchYear() {
         title="New church year"
         subtitle="Keep, move or end each person's term, add new officers, and set each Elder in Charge."
       />
-      <ActionForm action={applyChurchYear} submit={<><CalendarClock size={16} /> Apply changes</>} className="space-y-5" submitClass="btn-primary sticky bottom-4 w-full shadow-xl sm:w-auto">
+      <ActionForm action={applyChurchYear} confirm="Apply these changes to the church year?" submit={<><CalendarClock size={16} /> Apply changes</>} className="space-y-5" submitClass="btn-primary sticky bottom-4 w-full shadow-xl sm:w-auto">
         {depts.map((d) => (
           <ChurchYearSection
             key={d.id}

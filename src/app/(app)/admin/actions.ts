@@ -505,8 +505,13 @@ export async function moveOfferingItem(fd: FormData) {
   await requireAdmin();
   const list = await db.offeringItem.findMany({ orderBy: [{ sortOrder: "asc" }, { name: "asc" }] });
   const i = list.findIndex((x) => x.id === s(fd, "id"));
-  const j = i + (s(fd, "dir") === "up" ? -1 : 1);
-  if (i < 0 || j < 0 || j >= list.length) return;
+  if (i < 0) return;
+  // move within its own group on the page (same "every week / when there is one", same on/off)
+  const same = (x: (typeof list)[number]) => x.kind === list[i]!.kind && x.isActive === list[i]!.isActive;
+  const step = s(fd, "dir") === "up" ? -1 : 1;
+  let j = i + step;
+  while (j >= 0 && j < list.length && !same(list[j]!)) j += step;
+  if (j < 0 || j >= list.length) return;
   [list[i], list[j]] = [list[j]!, list[i]!];
   await db.$transaction(list.map((x, n) => db.offeringItem.update({ where: { id: x.id }, data: { sortOrder: n } })));
   done();

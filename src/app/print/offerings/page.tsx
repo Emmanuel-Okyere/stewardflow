@@ -145,7 +145,7 @@ function BookPrint({ d, n }: { d: DepositsMonth; n: (v: number) => string }) {
       {d.auxRows.length > 0 && (
         <div className="block mt-5"><p className="mb-1 font-bold uppercase tracking-wider">Auxiliary income</p>
           <table className="w-full"><Head first="Department" /><tbody>
-            {d.auxRows.map((r) => <Row key={r.key} label={r.label} cells={r.cells} total={r.total} />)}
+            {d.auxRows.map((r) => <Row key={r.key} label={`${r.label} (${r.department})`} cells={r.cells} total={r.total} />)}
             <Row label="Total" cells={aux.cells} total={aux.total} bold />
           </tbody></table>
         </div>

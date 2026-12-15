@@ -57,7 +57,7 @@ export default async function Department({ params }: { params: Promise<{ id: str
               {users.filter((u) => !active.some((m) => m.userId === u.id)).map((u) => <option key={u.id} value={u.id}>{u.name}</option>)}
             </SearchSelect>
             <select name="position" className="input !w-auto !py-2">{POSITIONS.map((p) => <option key={p} value={p}>{positionLabel[p]}</option>)}</select>
-            <SubmitButton className="btn-secondary !py-2"><Plus size={15} /> Add</SubmitButton>
+            <SubmitButton className="btn-secondary !py-2" confirm="Add this person to the department?"><Plus size={15} /> Add</SubmitButton>
           </form>
           {past.length > 0 && (
             <details className="border-t border-line px-5 py-4 text-sm">

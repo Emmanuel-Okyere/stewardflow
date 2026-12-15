@@ -16,7 +16,7 @@ export function SignatureForm({
       <Flash error={state?.error} ok={state?.ok} />
       {hidden && Object.entries(hidden).map(([k, v]) => <input key={k} type="hidden" name={k} value={v} />)}
       <SignaturePad defaultName={name} />
-      <SubmitButton>{label}</SubmitButton>
+      <SubmitButton confirm={`${label}? It will be used on forms from now on.`}>{label}</SubmitButton>
     </StickyForm>
   );
 }
@@ -29,7 +29,7 @@ export function SimpleForm({
     <StickyForm action={act} className="space-y-4">
       <Flash error={state?.error} ok={state?.ok} />
       {children}
-      <SubmitButton>{submit}</SubmitButton>
+      <SubmitButton confirm={`${submit}?`}>{submit}</SubmitButton>
     </StickyForm>
   );
 }

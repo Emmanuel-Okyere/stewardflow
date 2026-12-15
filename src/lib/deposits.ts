@@ -14,6 +14,8 @@ import { loadMonth, r2, ymd, type MonthSheet } from "./offerings";
  */
 
 export type Line = { key: string; label: string; cells: number[]; total: number; note?: string };
+/** One kind of auxiliary income: its title first, then the department that recorded it */
+export type AuxLine = Line & { department: string; records: { id: string; refNo: string }[] };
 export type Payment = { id: string; refNo: string; title: string; date: string; amount: number; account: string; week: number };
 export type ExpenseLine = Line & { payments: Payment[]; accounts: string[] };
 /** The count sheet's expense sections */
@@ -48,9 +50,14 @@ export async function loadDeposits(year: number, month: number) {
       where: {
         type: { category: "INCOME" },
         status: { in: ["PENDING", "APPROVED"] },
-        OR: [{ neededBy: { gte: from, lt: to } }, { neededBy: null, submittedAt: { gte: from, lt: to } }],
+        // the day it came in: "Date received", else the treasury's receipt date, else the day it was submitted
+        OR: [
+          { neededBy: { gte: from, lt: to } },
+          { neededBy: null, settleDate: { gte: from, lt: to } },
+          { neededBy: null, settleDate: null, submittedAt: { gte: from, lt: to } },
+        ],
       },
-      select: { id: true, refNo: true, amount: true, settleAmount: true, settledAt: true, status: true, neededBy: true, submittedAt: true, departmentId: true },
+      select: { id: true, refNo: true, title: true, amount: true, settleAmount: true, settledAt: true, settleDate: true, status: true, neededBy: true, submittedAt: true, departmentId: true },
     }),
     db.request.findMany({
       where: { type: { category: "EXPENSE" }, status: "APPROVED", settledAt: { not: null }, settleDate: { gte: from, lt: to } },
@@ -69,7 +76,8 @@ export async function loadDeposits(year: number, month: number) {
   const viaOffering = new Map(linkedItems.map((i) => [i.departmentId!, i.name]));
 
   /* ---------------- income recorded by departments ---------------- */
-  const auxByDept = new Map<string, number[]>();
+  // same title + same department = one line (e.g. "Choir dues · Choir"), weeks across
+  const auxByTitle = new Map<string, { title: string; departmentId: string; cells: number[]; records: { id: string; refNo: string }[] }>();
   const fundIncome = new Map<string, number[]>(funds.map((f) => [f.id, zeros(n)]));
   let pending = 0, pendingCount = 0;
   const viaOfferingTotals = new Map<string, number>();
@@ -77,18 +85,21 @@ export async function loadDeposits(year: number, month: number) {
     const confirmed = r.status === "APPROVED" && !!r.settledAt;
     const amount = confirmed ? r.settleAmount ?? r.amount : r.amount;
     if (!confirmed) { pending = r2(pending + amount); pendingCount++; continue; }
-    const w = weekOf(r.neededBy ?? r.submittedAt ?? from);
+    const w = weekOf(r.neededBy ?? r.settleDate ?? r.submittedAt ?? from);
     if (fundIncome.has(r.departmentId)) fundIncome.get(r.departmentId)![w] += amount;
     else if (viaOffering.has(r.departmentId)) viaOfferingTotals.set(r.departmentId, r2((viaOfferingTotals.get(r.departmentId) ?? 0) + amount));
     else {
-      const row = auxByDept.get(r.departmentId) ?? zeros(n);
-      row[w] += amount;
-      auxByDept.set(r.departmentId, row);
+      const title = r.title.trim().replace(/\s+/g, " ");
+      const key = `${r.departmentId}|${title.toLowerCase()}`;
+      const row = auxByTitle.get(key) ?? { title, departmentId: r.departmentId, cells: zeros(n), records: [] };
+      row.cells[w] += amount;
+      row.records.push({ id: r.id, refNo: r.refNo });
+      auxByTitle.set(key, row);
     }
   }
-  const auxRows: Line[] = [...auxByDept.entries()]
-    .map(([id, cells]) => ({ key: id, label: deptName.get(id) ?? "Department", cells: cells.map(r2), total: sum(cells) }))
-    .sort((a, b) => a.label.localeCompare(b.label));
+  const auxRows: AuxLine[] = [...auxByTitle.entries()]
+    .map(([key, x]) => ({ key, label: x.title, department: deptName.get(x.departmentId) ?? "Department", cells: x.cells.map(r2), total: sum(x.cells), records: x.records }))
+    .sort((a, b) => a.label.localeCompare(b.label) || a.department.localeCompare(b.department));
   const auxCells = dates.map((_, i) => sum(auxRows.map((r) => r.cells[i]!)));
 
   /* ---------------- money paid out, in the count sheet's sections ---------------- */

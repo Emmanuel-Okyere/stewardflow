@@ -36,7 +36,7 @@ export function EditPaymentForm({
         <textarea name="reason" required rows={2} className="input" placeholder="e.g. Wrong cheque number entered" />
       </div>
       <div className="flex gap-2">
-        <SubmitButton className="btn-primary flex-1">Save changes</SubmitButton>
+        <SubmitButton className="btn-primary flex-1" confirm="Save the corrected payment details?">Save changes</SubmitButton>
         <button type="button" onClick={() => setOpen(false)} className="btn-ghost">Cancel</button>
       </div>
     </StickyForm>

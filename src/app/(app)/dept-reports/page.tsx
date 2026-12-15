@@ -79,7 +79,7 @@ export default async function DeptReports({ searchParams }: { searchParams: Prom
                       <form action={startReport}>
                         <input type="hidden" name="cycleId" value={cycle.id} />
                         <input type="hidden" name="departmentId" value={d.id} />
-                        <SubmitButton className="btn-primary !py-1.5 text-sm">Start report</SubmitButton>
+                        <SubmitButton className="btn-primary !py-1.5 text-sm" confirm="Start a report for this department?">Start report</SubmitButton>
                       </form>
                     ) : (
                       <span className="text-xs text-muted">Period closed</span>

@@ -110,6 +110,8 @@ export default async function OfferingWeekPage({ params, searchParams }: { param
           )}
         </div>
       )}
+      {/* phones: room under the last button so the pinned total never covers it */}
+      <div className="h-28 xl:hidden" aria-hidden />
     </>
   );
 }

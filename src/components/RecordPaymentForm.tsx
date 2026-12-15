@@ -24,7 +24,7 @@ export function RecordPaymentForm({ requestId, amount, currency, payee, people =
       <input type="hidden" name="requestId" value={requestId} />
       <SettlementFields category="EXPENSE" declared={amount} currency={currency} payee={payee} people={people} accounts={accounts} />
       <div className="flex gap-2">
-        <SubmitButton className="btn-primary flex-1">Save payment</SubmitButton>
+        <SubmitButton className="btn-primary flex-1" confirm="Record this payment?">Save payment</SubmitButton>
         <button type="button" onClick={() => setOpen(false)} className="btn-ghost">Cancel</button>
       </div>
     </StickyForm>

@@ -25,8 +25,8 @@ export function ApproveOrReturn({
         <input type="hidden" name={idName} value={id} />
         {note && <p className="text-xs text-muted">{note}</p>}
         <textarea name="comment" rows={3} className="input" placeholder="Comment (required to return)" />
-        <SubmitButton name="decision" value="APPROVE" className="btn-primary w-full !py-3"><CheckCircle2 size={17} /> {approveLabel}</SubmitButton>
-        <SubmitButton name="decision" value="RETURN" className="btn-secondary w-full"><Undo2 size={16} /> Return for changes</SubmitButton>
+        <SubmitButton name="decision" value="APPROVE" className="btn-primary w-full !py-3" confirm={`${approveLabel}?`}><CheckCircle2 size={17} /> {approveLabel}</SubmitButton>
+        <SubmitButton name="decision" value="RETURN" className="btn-secondary w-full" confirm="Return this for changes?"><Undo2 size={16} /> Return for changes</SubmitButton>
       </div>
     </StickyForm>
   );
@@ -68,7 +68,7 @@ export function BudgetLineReview({
         <div className="flex flex-wrap gap-2">
           <input name="approvedAmount" inputMode="decimal" defaultValue={line.approvedAmount ?? ""} className="input !w-36 !py-1.5" placeholder={`Below ${fmtMoney(line.requested, currency)}`} />
           <input name="note" defaultValue={line.decisionNote ?? ""} className="input !py-1.5 flex-1" placeholder="Reason (optional)" />
-          <SubmitButton className="btn-secondary !py-1.5 text-xs">Save</SubmitButton>
+          <SubmitButton className="btn-secondary !py-1.5 text-xs" confirm="Save this change?">Save</SubmitButton>
         </div>
       )}
     </StickyForm>
@@ -109,7 +109,7 @@ export function ProgrammeReview({
         <div className="flex flex-wrap gap-2">
           {mode === "RESCHEDULED" && <input name="suggestedDate" type="date" defaultValue={prog.suggestedDate ?? ""} className="input !w-44 !py-1.5" required />}
           <input name="note" defaultValue={prog.decisionNote ?? ""} className="input !py-1.5 flex-1" placeholder={mode === "RESCHEDULED" ? "Why move it? (optional)" : "Reason"} />
-          <SubmitButton className="btn-secondary !py-1.5 text-xs">Save</SubmitButton>
+          <SubmitButton className="btn-secondary !py-1.5 text-xs" confirm="Save this change?">Save</SubmitButton>
         </div>
       )}
     </StickyForm>
@@ -123,7 +123,7 @@ export function CompleteReviewButton({ planId, kind, ready, label }: { planId: s
       <input type="hidden" name="planId" value={planId} />
       <input type="hidden" name="kind" value={kind} />
       <Flash error={state?.error} ok={state?.ok} />
-      <SubmitButton className={`w-full ${ready ? "btn-primary" : "btn-secondary"}`}>
+      <SubmitButton className={`w-full ${ready ? "btn-primary" : "btn-secondary"}`} confirm={`${label}?`}>
         <CheckCircle2 size={16} /> {label}
       </SubmitButton>
     </StickyForm>

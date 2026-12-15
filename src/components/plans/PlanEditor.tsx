@@ -123,8 +123,8 @@ export function PlanEditor({
           <p className="mt-4 text-xs text-muted">After you submit, your Elder in Charge approves it. Then the Finance Committee reviews the budget and the Programmes Committee reviews the programmes.</p>
         </div>
         {state?.error && <p className="rounded-xl bg-rose-50 px-3 py-2 text-sm font-medium text-rose-700 ring-1 ring-rose-200">{state.error}</p>}
-        <SubmitButton name="intent" value="submit" className="btn-primary w-full !py-3"><Send size={16} /> Submit for approval</SubmitButton>
-        <SubmitButton name="intent" value="draft" className="btn-secondary w-full"><Save size={16} /> Save draft</SubmitButton>
+        <SubmitButton name="intent" value="submit" className="btn-primary w-full !py-3" confirm="Submit this plan for approval?"><Send size={16} /> Submit for approval</SubmitButton>
+        <SubmitButton name="intent" value="draft" className="btn-secondary w-full" confirm="Save this plan as a draft?"><Save size={16} /> Save draft</SubmitButton>
       </aside>
     </StickyForm>
   );
