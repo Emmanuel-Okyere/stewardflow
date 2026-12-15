@@ -212,6 +212,8 @@ export async function saveDepartment(_: R, fd: FormData): Promise<R> {
     color: s(fd, "color") || "#3d5a80",
     elderInChargeId: s(fd, "elderInChargeId") || null,
     isActive: id ? fd.get("isActive") === "on" : true,
+    spendsForOthers: fd.get("spendsForOthers") === "on",
+    ownDeposit: fd.get("ownDeposit") === "on",
   };
   if (!data.name || !data.code) return { error: "Name and code are required" };
   const clash = await db.department.findFirst({ where: { OR: [{ name: data.name }, { code: data.code }], id: id ? { not: id } : undefined } });
@@ -455,5 +457,57 @@ export async function moveAccount(fd: FormData) {
   if (i < 0 || j < 0 || j >= list.length) return;
   [list[i], list[j]] = [list[j]!, list[i]!];
   await db.$transaction(list.map((a, n) => db.paymentAccount.update({ where: { id: a.id }, data: { sortOrder: n } })));
+  done();
+}
+
+/* -------------------------- Offering items -------------------------- */
+
+/** Add or change an offering item and how it's shared; past weeks keep the split they were recorded with */
+export async function saveOfferingItem(_: R, fd: FormData): Promise<R> {
+  await requireAdmin();
+  const id = s(fd, "id");
+  const name = s(fd, "name").slice(0, 80);
+  if (!name) return { error: "Give the item a name" };
+  const pct = (k: string) => Math.round((Number(s(fd, k) || 0) || 0) * 100) / 100;
+  const localPct = pct("localPct"), conferencePct = pct("conferencePct"), districtPct = pct("districtPct");
+  if ([localPct, conferencePct, districtPct].some((v) => v < 0 || v > 100)) return { error: "Percentages must be between 0 and 100" };
+  if (Math.abs(localPct + conferencePct + districtPct - 100) > 0.001)
+    return { error: `Local, Conference and District must add up to 100% (now ${localPct + conferencePct + districtPct}%)` };
+  const kind = s(fd, "kind") === "REGULAR" ? "REGULAR" : "OCCASIONAL";
+  const clash = await db.offeringItem.findFirst({ where: { name, id: id ? { not: id } : undefined } });
+  if (clash) return { error: `There is already an item called "${name}"` };
+  const departmentId = s(fd, "departmentId") || null;
+  if (departmentId && !(await db.department.findUnique({ where: { id: departmentId }, select: { id: true } }))) return { error: "Choose a valid department" };
+  const data = { name, kind, localPct, conferencePct, districtPct, departmentId };
+  let updatedWeeks = 0;
+  if (id) {
+    await db.offeringItem.update({ where: { id }, data });
+    // optionally recalculate weeks already entered with the new split
+    if (fd.get("applyToPast") === "on") {
+      const r = await db.offeringEntry.updateMany({ where: { itemId: id }, data: { localPct, conferencePct, districtPct } });
+      updatedWeeks = r.count;
+    }
+  } else await db.offeringItem.create({ data: { ...data, sortOrder: (await db.offeringItem.count()) + 1 } });
+  done();
+  revalidatePath("/offerings", "layout");
+  return { ok: id ? `${name} saved${updatedWeeks ? `, and ${updatedWeeks} ${updatedWeeks === 1 ? "week" : "weeks"} already entered updated` : ""}` : `${name} added` };
+}
+
+export async function toggleOfferingItem(fd: FormData) {
+  await requireAdmin();
+  const item = await db.offeringItem.findUnique({ where: { id: s(fd, "id") } });
+  if (!item) return;
+  await db.offeringItem.update({ where: { id: item.id }, data: { isActive: !item.isActive } });
+  done();
+}
+
+export async function moveOfferingItem(fd: FormData) {
+  await requireAdmin();
+  const list = await db.offeringItem.findMany({ orderBy: [{ sortOrder: "asc" }, { name: "asc" }] });
+  const i = list.findIndex((x) => x.id === s(fd, "id"));
+  const j = i + (s(fd, "dir") === "up" ? -1 : 1);
+  if (i < 0 || j < 0 || j >= list.length) return;
+  [list[i], list[j]] = [list[j]!, list[i]!];
+  await db.$transaction(list.map((x, n) => db.offeringItem.update({ where: { id: x.id }, data: { sortOrder: n } })));
   done();
 }

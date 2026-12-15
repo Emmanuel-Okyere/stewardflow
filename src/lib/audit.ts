@@ -91,8 +91,10 @@ export function auditWhere(f: AuditFilters): Prisma.RequestWhereInput {
       status,
       f.kind ? { type: { category: f.kind } } : {},
       f.type ? { type: { key: f.type } } : {},
-      f.dept ? { departmentId: f.dept } : {},
-      f.account ? { settleAccountId: f.account } : {},
+      // a department's own requests, plus spending done for it by another (e.g. Administration)
+      f.dept ? { OR: [{ departmentId: f.dept }, { forDepartmentId: f.dept }] } : {},
+      // includes payments where the account carried only part of the amount
+      f.account ? { OR: [{ settleAccountId: f.account }, { splits: { some: { accountId: f.account } } }] } : {},
     ],
   };
 }
@@ -105,6 +107,8 @@ const include = {
   approvals: { orderBy: { order: "asc" }, include: { actedBy: true } },
   attachments: true,
   settleAccount: true,
+  forDepartment: true,
+  splits: { include: { account: true }, orderBy: { amount: "desc" } },
 } satisfies Prisma.RequestInclude;
 
 export type AuditRequest = Prisma.RequestGetPayload<{ include: typeof include }>;
@@ -145,11 +149,16 @@ export function auditTotals(rows: AuditRequest[]) {
   // money out and in per church account
   const accounts = new Map<string, { out: number; in: number }>();
   for (const r of [...paid, ...received]) {
-    const k = r.settleAccount?.name ?? "No account recorded";
-    const a = accounts.get(k) ?? { out: 0, in: 0 };
-    if (r.type.category === "INCOME") a.in += r.settleAmount ?? r.amount;
-    else a.out += r.settleAmount ?? r.amount;
-    accounts.set(k, a);
+    // a payment split across accounts counts each account's own share
+    const parts = r.splits.length
+      ? r.splits.map((x) => [x.account.name, x.amount] as const)
+      : [[r.settleAccount?.name ?? "No account recorded", r.settleAmount ?? r.amount] as const];
+    for (const [k, amt] of parts) {
+      const a = accounts.get(k) ?? { out: 0, in: 0 };
+      if (r.type.category === "INCOME") a.in += amt;
+      else a.out += amt;
+      accounts.set(k, a);
+    }
   }
 
   return {

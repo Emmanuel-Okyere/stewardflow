@@ -11,6 +11,7 @@ type R = {
   docKind: string | null; docNo: string | null; certNo: string | null; refNo: string;
   settleMethod: string | null; settleRef: string | null; settleAmount: number | null; settleDate: Date | null; settleParty: string | null;
   settleAccount?: { name: string } | null;
+  splits?: { accountId: string; amount: number; account: { name: string } }[];
   settleAccountId?: string | null;
   type: { category: string };
 };
@@ -56,7 +57,20 @@ export function FormsCard({
           <dl className="grid grid-cols-2 gap-x-4 gap-y-2 text-sm">
             <div><dt className="text-xs text-muted">{income ? "Received" : "Paid"}</dt><dd className="font-bold">{fmt(r.settleAmount ?? r.amount)}</dd></div>
             <div><dt className="text-xs text-muted">Method</dt><dd className="font-semibold">{r.settleMethod}</dd></div>
-            {r.settleAccount && <div><dt className="text-xs text-muted">{income ? "Paid into" : "Paid from"}</dt><dd className="font-semibold">{r.settleAccount.name}</dd></div>}
+            {(r.splits?.length ?? 0) > 1 ? (
+              <div className="col-span-2">
+                <dt className="text-xs text-muted">{income ? "Paid into" : "Paid from"} · {r.splits!.length} accounts</dt>
+                <dd className="mt-1 space-y-1">
+                  {r.splits!.map((x) => (
+                    <div key={x.accountId} className="flex items-center gap-2">
+                      <span className="flex-1 font-semibold">{x.account.name}</span>
+                      <span className="tabular-nums">{fmt(x.amount)}</span>
+                      <span className="w-10 text-right text-xs text-muted">{Math.round((x.amount / (r.settleAmount ?? r.amount)) * 100)}%</span>
+                    </div>
+                  ))}
+                </dd>
+              </div>
+            ) : r.settleAccount && <div><dt className="text-xs text-muted">{income ? "Paid into" : "Paid from"}</dt><dd className="font-semibold">{r.settleAccount.name}</dd></div>}
             {r.settleRef && <div><dt className="text-xs text-muted">{r.settleMethod === "Cheque" ? "Cheque no." : "Reference"}</dt><dd className="font-semibold">{r.settleRef}</dd></div>}
             <div><dt className="text-xs text-muted">Date</dt><dd className="font-semibold">{date(r.settleDate)}</dd></div>
             {r.settleParty && <div><dt className="text-xs text-muted">{income ? "Handed in by" : "Received by"}</dt><dd className="font-semibold">{r.settleParty}</dd></div>}
@@ -78,6 +92,7 @@ export function FormsCard({
               accounts={accounts}
               initial={{
                 method: r.settleMethod, ref: r.settleRef, amount: r.settleAmount, party: r.settleParty, accountId: r.settleAccountId ?? null,
+                splits: r.splits?.map((x) => ({ accountId: x.accountId, amount: x.amount })),
                 date: r.settleDate ? r.settleDate.toISOString().slice(0, 10) : null,
               }}
             />

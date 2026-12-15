@@ -1,4 +1,5 @@
 "use client";
+import { StickyForm } from "@/components/StickyForm";
 import { useActionState, useMemo, useState } from "react";
 import { CalendarDays, Plus, Trash2, Send, Save, Wallet } from "lucide-react";
 import { savePlan } from "@/app/(app)/plans/actions";
@@ -42,7 +43,7 @@ export function PlanEditor({
   const setLine = (k: string, f: keyof Line, v: string) => setLines((l) => l.map((x) => (x.key === k ? { ...x, [f]: v } : x)));
 
   return (
-    <form action={action} className="grid gap-6 xl:grid-cols-[1fr_300px]">
+    <StickyForm action={action} className="grid gap-6 xl:grid-cols-[1fr_300px]">
       <input type="hidden" name="planId" value={planId} />
       <input type="hidden" name="programmes" value={JSON.stringify(progs)} />
       <input type="hidden" name="budget" value={JSON.stringify(lines)} />
@@ -125,6 +126,6 @@ export function PlanEditor({
         <SubmitButton name="intent" value="submit" className="btn-primary w-full !py-3"><Send size={16} /> Submit for approval</SubmitButton>
         <SubmitButton name="intent" value="draft" className="btn-secondary w-full"><Save size={16} /> Save draft</SubmitButton>
       </aside>
-    </form>
+    </StickyForm>
   );
 }

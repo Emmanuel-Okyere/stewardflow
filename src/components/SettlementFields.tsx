@@ -2,11 +2,15 @@
 import { useState } from "react";
 import { PAYMENT_METHODS, RECEIPT_METHODS } from "@/lib/documents";
 import { SearchSelect } from "./SearchSelect";
+import { AccountSplit } from "./AccountSplit";
 
 export type Person = { name: string; treasury: boolean };
 export type Account = { id: string; name: string; details: string | null };
 /** Values already recorded, when the treasurer is correcting a payment */
-export type SettlementInitial = { method: string | null; ref: string | null; amount: number | null; date: string | null; party: string | null; accountId: string | null };
+export type SettlementInitial = {
+  method: string | null; ref: string | null; amount: number | null; date: string | null; party: string | null; accountId: string | null;
+  splits?: { accountId: string; amount: number }[];
+};
 
 /** Payment (expense) or receipt (income) details the treasurer fills in */
 export function SettlementFields({
@@ -33,12 +37,13 @@ export function SettlementFields({
         </div>
       )}
       {accounts.length > 0 && (
-        <div>
-          <label className="label">{income ? "Paid into" : "Paid from"}</label>
-          <select name="settleAccountId" required defaultValue={accounts.some((a) => a.id === initial?.accountId) ? initial!.accountId! : accounts[0]!.id} className="input">
-            {accounts.map((a) => <option key={a.id} value={a.id}>{a.details ? `${a.name} (${a.details})` : a.name}</option>)}
-          </select>
-        </div>
+        <AccountSplit
+          accounts={accounts}
+          total={income ? Number(amount.replace(/,/g, "")) || 0 : declared}
+          currency={currency}
+          label={income ? "Paid into" : "Paid from"}
+          initial={initial?.splits?.length ? initial.splits : initial?.accountId ? [{ accountId: initial.accountId, amount: initial.amount ?? declared }] : []}
+        />
       )}
       <div className="grid grid-cols-2 gap-2">
         <div>

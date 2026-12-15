@@ -29,6 +29,26 @@ For a church with no demo data, skip `npm run setup`, run `npm run db:push`, ope
 
 Locally everyone's password is `Steward@2026`. Sign in as **gyateng94@gmail.com** (Emmanuel Gyateng, administrator).
 
+#### A separate local test database
+
+To test without touching the shared (Neon) database in `.env`, use the Postgres on your own computer:
+
+```bash
+npm run db:local     # once: creates `stewardflow_local`, applies migrations, loads the officers
+npm run dev:local    # runs the app against it on http://localhost:3200
+```
+
+Everyone in it has the password above. Useful accounts:
+
+| Role | Email |
+|---|---|
+| Administrator | gyateng94@gmail.com |
+| Treasurer | daniel.agyei@awoshiesda.local |
+| Assistant Treasurer | priscilla.nyawuta@awoshiesda.local |
+| First Elder | isaac.kwasi.asare@awoshiesda.local |
+| Auditor | prince.teye@awoshiesda.local |
+| Member (Technical Team) | moses.essel@awoshiesda.local |
+
 - The list had no email addresses, so everyone except Emmanuel Gyateng has a placeholder like
   `firstname.lastname@awoshiesda.local`. Real addresses can be added to `KNOWN_EMAILS` in `prisma/officers-2026.ts`.
   An admin can change it in **Members → person → Email → Save**, then **Resend invitation**.

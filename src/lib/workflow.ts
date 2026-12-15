@@ -132,6 +132,7 @@ export async function submitRequest(requestId: string, userId: string) {
         settleDate: null,
         settleParty: null,
         settleAccountId: null,
+        splits: { deleteMany: {} },
         settledById: null,
         settledAt: null,
       },
@@ -306,17 +307,59 @@ export type Settlement = {
   party?: string | null;
   paidTo?: string | null;
   accountId?: string | null;
+  /** the payment spread across accounts: amount empty on a single row = the whole amount */
+  splits?: { accountId: string; amount: number | null }[];
 };
 
 /** Validates payment (expense) or receipt (income) details and returns the fields to save */
 /** The chosen account, checked against the active accounts (required once any exist) */
-async function settlementAccount(tx: Tx, category: string, s: Settlement | undefined, keepId?: string | null) {
-  // active accounts, plus the one already on the payment (so a switched-off account can stay when correcting)
-  const active = await tx.paymentAccount.findMany({ where: { OR: [{ isActive: true }, ...(keepId ? [{ id: keepId }] : [])] }, select: { id: true, name: true } });
-  if (!active.length) return { settleAccountId: null, accountName: null };
-  const chosen = active.find((a) => a.id === s?.accountId);
-  if (!chosen) throw new Error(category === "INCOME" ? "Choose the account the money went into" : "Choose the account it was paid from");
-  return { settleAccountId: chosen.id, accountName: chosen.name };
+/**
+ * The account(s) the money came from / went into. A payment can be split across several accounts;
+ * the parts must be different accounts and add up exactly to the total. Required once any account exists.
+ */
+async function settlementAccount(tx: Tx, category: string, s: Settlement | undefined, total: number, currency: string, keepIds: string[] = []) {
+  // active accounts, plus those already on the payment (so a switched-off account can stay when correcting)
+  const usable = await tx.paymentAccount.findMany({ where: { OR: [{ isActive: true }, ...(keepIds.length ? [{ id: { in: keepIds } }] : [])] }, select: { id: true, name: true } });
+  if (!usable.length) return { settleAccountId: null, accountName: null, splits: [] as { accountId: string; amount: number }[] };
+
+  let rows = (s?.splits ?? []).filter((r) => r.accountId);
+  if (!rows.length && s?.accountId) rows = [{ accountId: s.accountId, amount: null }];
+  if (!rows.length) throw new Error(category === "INCOME" ? "Choose the account the money went into" : "Choose the account it was paid from");
+  if (rows.length === 1 && (rows[0]!.amount == null || Number.isNaN(rows[0]!.amount))) rows = [{ accountId: rows[0]!.accountId, amount: total }];
+
+  const seen = new Set<string>();
+  const splits = rows.map((r) => {
+    const acct = usable.find((a) => a.id === r.accountId);
+    if (!acct) throw new Error("Choose a valid account for each part of the payment");
+    if (seen.has(acct.id)) throw new Error(`${acct.name} is listed twice. Put its full share on one line`);
+    seen.add(acct.id);
+    const amount = Math.round(Number(r.amount) * 100) / 100;
+    if (!(amount > 0)) throw new Error(`Enter the amount for ${acct.name}`);
+    return { accountId: acct.id, amount, name: acct.name };
+  });
+  const sum = Math.round(splits.reduce((n, x) => n + x.amount, 0) * 100) / 100;
+  if (Math.abs(sum - total) >= 0.01)
+    throw new Error(`The accounts add up to ${money(sum, currency)} but the ${category === "INCOME" ? "amount received" : "payment"} is ${money(total, currency)}`);
+
+  const main = [...splits].sort((a, b) => b.amount - a.amount)[0]!;
+  return {
+    // the account with the biggest share, for places that show a single account
+    settleAccountId: main.accountId,
+    accountName: splitLabel(splits, currency),
+    splits: splits.map(({ accountId, amount }) => ({ accountId, amount })),
+  };
+}
+
+/** "Main account" or "Main account GH₵700.00 + Welfare account GH₵300.00" */
+export function splitLabel(splits: { name: string; amount: number }[], currency: string) {
+  if (!splits.length) return null;
+  if (splits.length === 1) return splits[0]!.name;
+  return splits.map((x) => `${x.name} ${money(x.amount, currency)}`).join(" + ");
+}
+
+async function saveSplits(tx: Tx, requestId: string, splits: { accountId: string; amount: number }[]) {
+  await tx.paymentSplit.deleteMany({ where: { requestId } });
+  if (splits.length) await tx.paymentSplit.createMany({ data: splits.map((x) => ({ ...x, requestId })) });
 }
 
 function settlementData(category: string, s: Settlement | undefined, declared: number, userId: string) {
@@ -377,8 +420,9 @@ export async function actOnRequest(
     const status = decision === "APPROVE" ? "APPROVED" : decision === "REJECT" ? "REJECTED" : "RETURNED";
     if (decision === "APPROVE" && appr.capturesSettlement) {
       const data = settlementData(req.type.category, settlement, req.amount, userId);
-      const { settleAccountId, accountName } = await settlementAccount(tx, req.type.category, settlement);
+      const { settleAccountId, accountName, splits } = await settlementAccount(tx, req.type.category, settlement, data.settleAmount, req.currency);
       await tx.request.update({ where: { id: requestId }, data: { ...data, settleAccountId } });
+      await saveSplits(tx, requestId, splits);
       const diff = req.type.category === "INCOME" && Math.abs(data.settleAmount - req.amount) >= 0.01;
       await tx.activity.create({
         data: {
@@ -439,8 +483,9 @@ export async function recordPayment(requestId: string, userId: string, settlemen
     if (req.status !== "APPROVED" || req.type.category !== "EXPENSE") throw new Error("Only approved expenses can be paid");
     if (req.settledAt) throw new Error("Payment has already been recorded");
     const data = settlementData("EXPENSE", settlement, req.amount, userId);
-    const { settleAccountId, accountName } = await settlementAccount(tx, "EXPENSE", settlement);
+    const { settleAccountId, accountName, splits } = await settlementAccount(tx, "EXPENSE", settlement, data.settleAmount, req.currency);
     await tx.request.update({ where: { id: requestId }, data: { ...data, settleAccountId } });
+    await saveSplits(tx, requestId, splits);
     await tx.activity.create({
       data: { requestId, userId, action: "EDITED", note: `Payment recorded: ${data.settleMethod}${data.settleRef ? ` ${data.settleRef}` : ""}${accountName ? ` from ${accountName}` : ""}` },
     });
@@ -454,17 +499,24 @@ export async function recordPayment(requestId: string, userId: string, settlemen
 export async function editPayment(requestId: string, userId: string, settlement: Settlement, reason: string) {
   if (!reason.trim()) throw new Error("Say why the payment details are being changed");
   await db.$transaction(async (tx) => {
-    const req = await tx.request.findUniqueOrThrow({ where: { id: requestId }, include: { type: true, settleAccount: true } });
+    const req = await tx.request.findUniqueOrThrow({
+      where: { id: requestId },
+      include: { type: true, settleAccount: true, splits: { include: { account: { select: { name: true } } }, orderBy: { amount: "desc" } } },
+    });
     if (!req.settledAt) throw new Error("No payment has been recorded yet");
     const category = req.type.category;
     const data = settlementData(category, settlement, req.amount, userId);
-    const { settleAccountId, accountName } = await settlementAccount(tx, category, settlement, req.settleAccountId);
+    const keep = [...new Set([...req.splits.map((x) => x.accountId), ...(req.settleAccountId ? [req.settleAccountId] : [])])];
+    const { settleAccountId, accountName, splits } = await settlementAccount(tx, category, settlement, data.settleAmount, req.currency, keep);
+    const wasAccounts = req.splits.length
+      ? splitLabel(req.splits.map((x) => ({ name: x.account.name, amount: x.amount })), req.currency)
+      : req.settleAccount?.name ?? null;
 
     const d = (v: Date | null) => (v ? v.toISOString().slice(0, 10) : "—");
     const fields: [string, string, string][] = [
       ["Method", req.settleMethod ?? "—", data.settleMethod],
       [req.settleMethod === "Cheque" || data.settleMethod === "Cheque" ? "Cheque/ref." : "Reference", req.settleRef ?? "—", data.settleRef ?? "—"],
-      ["Account", req.settleAccount?.name ?? "—", accountName ?? "—"],
+      [splits.length > 1 || req.splits.length > 1 ? "Accounts" : "Account", wasAccounts ?? "—", accountName ?? "—"],
       ["Date", d(req.settleDate), d(data.settleDate)],
       [category === "INCOME" ? "Handed in by" : "Received by", req.settleParty ?? "—", data.settleParty ?? "—"],
       ...(category === "INCOME" ? ([["Amount received", money(req.settleAmount ?? req.amount, req.currency), money(data.settleAmount, req.currency)]] as [string, string, string][]) : []),
@@ -476,6 +528,7 @@ export async function editPayment(requestId: string, userId: string, settlement:
     const { settledById: _first, settledAt: _at, ...rest } = data;
     void _first; void _at;
     await tx.request.update({ where: { id: requestId }, data: { ...rest, settleAccountId } });
+    await saveSplits(tx, requestId, splits);
     await tx.activity.create({
       data: {
         requestId,

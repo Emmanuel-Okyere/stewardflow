@@ -30,11 +30,11 @@ export const anyDepartment = (user: CurrentUser) => user.isAdmin || user.roleKey
 /** Departments a person can raise a request or record income for: their own (and those they oversee as Elder); the roles above, all */
 export async function departmentsFor(user: CurrentUser, _category?: string) {
   void _category;
-  if (anyDepartment(user)) return db.department.findMany({ where: { isActive: true }, orderBy: { name: "asc" }, select: { id: true, name: true } });
+  if (anyDepartment(user)) return db.department.findMany({ where: { isActive: true }, orderBy: { name: "asc" }, select: { id: true, name: true, spendsForOthers: true } });
   return db.department.findMany({
     where: { isActive: true, id: { in: [...user.departmentIds, ...user.elderDepartmentIds] } },
     orderBy: { name: "asc" },
-    select: { id: true, name: true },
+    select: { id: true, name: true, spendsForOthers: true },
   });
 }
 
@@ -46,4 +46,9 @@ export async function formPeople() {
     select: { id: true, name: true, memberships: { where: { isActive: true }, select: { departmentId: true } } },
   });
   return users.map((u) => ({ id: u.id, name: u.name, deptIds: u.memberships.map((m) => m.departmentId) }));
+}
+
+/** Every active department, for "Spent for" when a department (e.g. Administration) spends on behalf of others */
+export function allDepartments() {
+  return db.department.findMany({ where: { isActive: true }, orderBy: { name: "asc" }, select: { id: true, name: true } });
 }

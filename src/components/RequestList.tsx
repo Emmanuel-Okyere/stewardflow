@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { ChevronRight } from "lucide-react";
-import { date, money } from "@/lib/format";
+import { date, deptLabel, money } from "@/lib/format";
 import { StatusBadge, TypeBadge } from "./ui";
 import { RowLink } from "./RowLink";
 
@@ -53,7 +53,7 @@ export function RequestList({ rows }: { rows: RequestRow[] }) {
                 <td className="td"><TypeBadge name={r.type.name} color={r.type.color} icon={r.type.icon} /></td>
                 <td className="td hidden xl:table-cell">
                   <span className="block whitespace-nowrap text-ink">{r.requester.name}</span>
-                  <span className="block whitespace-nowrap text-xs text-muted">{r.department.name}</span>
+                  <span className="block whitespace-nowrap text-xs text-muted">{deptLabel(r)}</span>
                 </td>
                 <td className="td whitespace-nowrap text-right font-bold tabular-nums">{r.type.hasAmount ? money(r.amount, r.currency) : "—"}</td>
                 <td className="td">
@@ -83,7 +83,7 @@ export function RequestList({ rows }: { rows: RequestRow[] }) {
                   {r.type.hasAmount && <p className="shrink-0 text-sm font-bold">{money(r.amount, r.currency)}</p>}
                 </div>
                 <p className="truncate text-xs text-muted">
-                  {r.refNo} · {r.requester.name} · {r.department.name}
+                  {r.refNo} · {r.requester.name} · {deptLabel(r)}
                 </p>
                 <div className="mt-2 flex flex-wrap items-center gap-1.5">
                   <TypeBadge name={r.type.name} color={r.type.color} icon={r.type.icon} />

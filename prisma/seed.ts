@@ -16,7 +16,9 @@ const PASSWORD = "Steward@2026";
 const ADMIN = "Emmanuel Gyateng";
 
 async function main() {
-  const local = (process.env.DATABASE_URL ?? "").startsWith("file:");
+  // local = a SQLite file, or a Postgres server on this computer (never a hosted database)
+  const url = process.env.DATABASE_URL ?? "";
+  const local = url.startsWith("file:") || /^postgres(ql)?:\/\/([^@/]*@)?(localhost|127\.0\.0\.1|\[::1\])(:\d+)?\//.test(url);
   if (!local && !process.argv.includes("--force")) {
     console.error("Refusing to seed a non-local database. Production starts from the /setup page, then `npm run db:officers`.");
     console.error("For a staging database, run: npm run db:seed -- --force");

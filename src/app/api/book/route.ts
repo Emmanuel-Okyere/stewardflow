@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { getCurrentUser } from "@/lib/auth";
 import { toCsv } from "@/lib/analytics";
-import { plural } from "@/lib/format";
+import { accountsLabel, deptLabel, plural } from "@/lib/format";
 import { BOOK, bookDate, loadBook, parseBook, stage, STAGES, summarize } from "@/lib/finance-book";
 
 /** Expense or income report as a spreadsheet: summary lines, then one row per item */
@@ -29,10 +29,10 @@ export async function GET(req: Request) {
       income ? "Handed in by" : "Received by", "Form no.", "Cert no.", "Attachments",
     ],
     ...rows.map((r) => [
-      d(bookDate(r, f.basis)), r.refNo, r.title, r.type.name, r.department.name, income ? r.payee ?? r.requester.name : r.requester.name,
+      d(bookDate(r, f.basis)), r.refNo, r.title, r.type.name, deptLabel(r), income ? r.payee ?? r.requester.name : r.requester.name,
       ...(income ? [] : [r.payee ?? r.requester.name]),
       r2(r.amount), STAGES[kind][stage(r, kind)] || r.status, r.settledAt ? r2(r.settleAmount ?? r.amount) : "", r.settleMethod, r.settleRef,
-      r.settleAccount?.name ?? "", d(r.settleDate), r.settleParty, r.docNo, r.certNo, r._count.attachments,
+      accountsLabel(r) ?? "", d(r.settleDate), r.settleParty, r.docNo, r.certNo, r._count.attachments,
     ]),
     [],
     ["Total", "", "", "", "", "", ...(income ? [] : [""]), r2(s.amount), "", r2(s.done.amount)],

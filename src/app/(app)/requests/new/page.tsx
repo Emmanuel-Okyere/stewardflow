@@ -8,7 +8,7 @@ import { departmentsFor, typeInfo } from "@/lib/forms";
 import { maxRequestBytes, maxUploadBytes } from "@/lib/storage";
 import { Empty, PageHeader, TypeIcon } from "@/components/ui";
 import { RequestForm } from "@/components/RequestForm";
-import { formPeople } from "@/lib/forms";
+import { allDepartments, formPeople } from "@/lib/forms";
 
 export const metadata = { title: "New request" };
 
@@ -51,7 +51,7 @@ export default async function NewRequest({ searchParams }: { searchParams: Promi
       {departments.length === 0 ? (
         <div className="card"><Empty title="You're not in a department yet">Ask an administrator to add you to one.</Empty></div>
       ) : (
-        <RequestForm type={await typeInfo(chosen.id, org.lineManagerLabel)} departments={departments} people={await formPeople()} me={user.name} currency={org.currency} thresholds={{ voucherLimit: org.voucherLimit, sdaThreshold: org.sdaThreshold }} maxFileMb={maxUploadBytes() / 1024 / 1024} maxTotalMb={maxRequestBytes() / 1024 / 1024} />
+        <RequestForm type={await typeInfo(chosen.id, org.lineManagerLabel)} departments={departments} everyDepartment={await allDepartments()} people={await formPeople()} me={user.name} currency={org.currency} thresholds={{ voucherLimit: org.voucherLimit, sdaThreshold: org.sdaThreshold }} maxFileMb={maxUploadBytes() / 1024 / 1024} maxTotalMb={maxRequestBytes() / 1024 / 1024} />
       )}
     </>
   );

@@ -16,6 +16,8 @@ export function visibleRequestsWhere(u: CurrentUser): Prisma.RequestWhereInput {
     OR: [
       { requesterId: u.id },
       { departmentId: { in: [...u.departmentIds, ...u.elderDepartmentIds] }, status: { not: "DRAFT" } },
+      // spending done for their department by another (e.g. Administration)
+      { forDepartmentId: { in: [...u.departmentIds, ...u.elderDepartmentIds] }, status: { not: "DRAFT" } },
       { requester: { reportsToId: u.id }, status: { not: "DRAFT" } },
       { approvals: { some: { OR: [{ candidates: { some: { userId: u.id } } }, { actedById: u.id }] } } },
     ],

@@ -1,4 +1,5 @@
 "use client";
+import { StickyForm } from "@/components/StickyForm";
 import { useActionState, useState } from "react";
 import { ChevronDown, Send, Save, Sparkles, CheckCircle2 } from "lucide-react";
 import { saveReport } from "@/app/(app)/dept-reports/actions";
@@ -33,7 +34,7 @@ export function ReportEditor({
   const requiredCount = REPORT_SECTIONS.filter((s) => required.includes(s.key)).length;
 
   return (
-    <form action={action} className="grid gap-6 xl:grid-cols-[1fr_300px]">
+    <StickyForm action={action} className="grid gap-6 xl:grid-cols-[1fr_300px]">
       <input type="hidden" name="reportId" value={reportId} />
       <div className="min-w-0 space-y-3">
         <Flash error={state?.error} ok={state?.ok} />
@@ -125,6 +126,6 @@ export function ReportEditor({
         <SubmitButton name="intent" value="submit" className="btn-primary w-full !py-3"><Send size={16} /> Submit for approval</SubmitButton>
         <SubmitButton name="intent" value="draft" className="btn-secondary w-full"><Save size={16} /> Save draft</SubmitButton>
       </aside>
-    </form>
+    </StickyForm>
   );
 }

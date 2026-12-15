@@ -1,4 +1,5 @@
 "use client";
+import { StickyForm } from "@/components/StickyForm";
 import { useActionState } from "react";
 import { login } from "../auth-actions";
 import { Flash } from "@/components/ui";
@@ -8,7 +9,7 @@ import { PasswordInput } from "@/components/PasswordInput";
 export function LoginForm({ next }: { next: string }) {
   const [state, action] = useActionState(login, null);
   return (
-    <form action={action} className="space-y-4">
+    <StickyForm action={action} className="space-y-4">
       <Flash error={state?.error} />
       <input type="hidden" name="next" value={next} />
       <div>
@@ -21,6 +22,6 @@ export function LoginForm({ next }: { next: string }) {
       </div>
       <SubmitButton className="btn-primary w-full !py-3">Sign in</SubmitButton>
       <p className="text-center text-xs text-muted">New here? Use the invite link sent to you.</p>
-    </form>
+    </StickyForm>
   );
 }

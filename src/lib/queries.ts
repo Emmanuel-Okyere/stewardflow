@@ -11,6 +11,7 @@ export const myQueueWhere = (userId: string): Prisma.RequestApprovalWhereInput =
 export const requestListInclude = {
   type: true,
   department: true,
+  forDepartment: { select: { name: true } },
   requester: { select: { id: true, name: true } },
   approvals: { where: { status: "PENDING" }, select: { name: true } },
 } satisfies Prisma.RequestInclude;

@@ -1,4 +1,5 @@
 "use client";
+import { StickyForm } from "@/components/StickyForm";
 import { useActionState } from "react";
 import { setupChurch } from "../auth-actions";
 import { Flash } from "@/components/ui";
@@ -8,7 +9,7 @@ import { PasswordInput } from "@/components/PasswordInput";
 export function SetupForm() {
   const [state, action] = useActionState(setupChurch, null);
   return (
-    <form action={action} className="space-y-4">
+    <StickyForm action={action} className="space-y-4">
       <Flash error={state?.error} />
       <fieldset className="space-y-4 rounded-2xl border border-line bg-white p-4">
         <legend className="px-2 text-xs font-bold uppercase tracking-wider text-brand-600">Church</legend>
@@ -40,6 +41,6 @@ export function SetupForm() {
         <PasswordInput name="password" autoComplete="new-password" minLength={8} placeholder="Password" />
       </fieldset>
       <SubmitButton className="btn-primary w-full !py-3">Create workspace</SubmitButton>
-    </form>
+    </StickyForm>
   );
 }

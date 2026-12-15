@@ -1,6 +1,7 @@
 import type { PrintRequest } from "./SummarySheet";
 import { fileUrl } from "@/lib/storage";
 import { amountInWords, DOC_INFO, slotOf, type DocKind } from "@/lib/documents";
+import { accountsLabel, deptLabel } from "@/lib/format";
 
 /**
  * Printable church forms, laid out like the paper originals:
@@ -137,7 +138,7 @@ export function ExpenseRequestForm({ r, org }: { r: PrintRequest; org: FormOrg }
       <p className="mt-3 border-b-2 border-black pb-0.5" style={{ fontFamily: "Cambria, Georgia, serif" }}>
         REQ NO: <span className="font-medium text-[#1b2a6b]">{r.refNo}</span>
       </p>
-      <Letterhead org={org} department={r.department.name} dateLabel="REQUEST DATE" date={r.submittedAt ?? r.createdAt} />
+      <Letterhead org={org} department={deptLabel(r)} dateLabel="REQUEST DATE" date={r.submittedAt ?? r.createdAt} />
       <hr className="mb-4 border-black" />
 
       <div className="grid grid-cols-[1fr_150px] gap-x-8">
@@ -204,7 +205,7 @@ export function HonourCertificate({ r, org }: { r: PrintRequest; org: FormOrg })
       <p className="mt-6 border-b-2 border-black pb-2" style={{ fontFamily: "Cambria, Georgia, serif" }}>
         CERT NO: <Fill min="min-w-[140px]">{r.certNo ?? ""}</Fill>
       </p>
-      <Letterhead org={org} department={r.department.name} dateLabel="DATE" date={r.completedAt ?? r.submittedAt} />
+      <Letterhead org={org} department={deptLabel(r)} dateLabel="DATE" date={r.completedAt ?? r.submittedAt} />
 
       <div className="mt-4 font-bold">
         <Row label="NAME" bold>{name}</Row>
@@ -242,7 +243,7 @@ export function PaymentVoucher({ r, org, kind }: { r: PrintRequest; org: FormOrg
       ? `Cheque No. ${r.settleRef}`
       : `${r.settleMethod}${r.settleRef ? ` – Ref. ${r.settleRef}` : ""}`
     : kind === "SDA" ? "To be entered by the Treasurer" : "";
-  const methodLine = r.settleAccount && r.settleMethod ? `${method} (from ${r.settleAccount.name})` : method;
+  const methodLine = r.settleMethod && accountsLabel(r) ? `${method} (from ${accountsLabel(r)})` : method;
   return (
     <Sheet status={r.status}>
       <div className="flex items-end justify-between">
@@ -255,7 +256,7 @@ export function PaymentVoucher({ r, org, kind }: { r: PrintRequest; org: FormOrg
         <Logo org={org} />
       </div>
       <hr className="mt-1 border-black" />
-      <Letterhead org={org} department={r.department.name} dateLabel="DATE" date={r.settleDate ?? r.completedAt ?? r.submittedAt} />
+      <Letterhead org={org} department={deptLabel(r)} dateLabel="DATE" date={r.settleDate ?? r.completedAt ?? r.submittedAt} />
       <hr className="mb-4 border-black" />
 
       <Row label="Amount :">{cedis(r.amount, r.currency)}</Row>

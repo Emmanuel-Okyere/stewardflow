@@ -1,4 +1,5 @@
 "use client";
+import { StickyForm } from "@/components/StickyForm";
 import { useActionState, useState } from "react";
 import { Banknote } from "lucide-react";
 import { recordPaymentAction } from "@/app/(app)/requests/actions";
@@ -18,7 +19,7 @@ export function RecordPaymentForm({ requestId, amount, currency, payee, people =
       </button>
     );
   return (
-    <form action={action} className="space-y-3">
+    <StickyForm action={action} className="space-y-3">
       <Flash error={state?.error} />
       <input type="hidden" name="requestId" value={requestId} />
       <SettlementFields category="EXPENSE" declared={amount} currency={currency} payee={payee} people={people} accounts={accounts} />
@@ -26,6 +27,6 @@ export function RecordPaymentForm({ requestId, amount, currency, payee, people =
         <SubmitButton className="btn-primary flex-1">Save payment</SubmitButton>
         <button type="button" onClick={() => setOpen(false)} className="btn-ghost">Cancel</button>
       </div>
-    </form>
+    </StickyForm>
   );
 }

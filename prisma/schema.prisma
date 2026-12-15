@@ -62,20 +62,22 @@ model User {
   createdAt     DateTime  @default(now())
   updatedAt     DateTime  @updatedAt
 
-  roles           UserRole[]
-  memberships     Membership[]
-  eldersOf        Department[]        @relation("DepartmentElder")
-  requests        Request[]           @relation("Requester")
-  candidateFor    ApprovalCandidate[]
-  actedOn         RequestApproval[]   @relation("ActedBy")
-  views           RequestView[]
-  activities      Activity[]
-  attachments     Attachment[]
-  refreshTokens   RefreshToken[]
-  committees      CommitteeMember[]
-  plansPrepared   DeptPlan[]          @relation("PlanPreparer")
-  reportsPrepared DeptReport[]        @relation("ReportPreparer")
-  savedReports    SavedReport[]       @relation("SavedReports")
+  roles                  UserRole[]
+  memberships            Membership[]
+  eldersOf               Department[]        @relation("DepartmentElder")
+  requests               Request[]           @relation("Requester")
+  candidateFor           ApprovalCandidate[]
+  actedOn                RequestApproval[]   @relation("ActedBy")
+  views                  RequestView[]
+  activities             Activity[]
+  attachments            Attachment[]
+  refreshTokens          RefreshToken[]
+  committees             CommitteeMember[]
+  plansPrepared          DeptPlan[]          @relation("PlanPreparer")
+  reportsPrepared        DeptReport[]        @relation("ReportPreparer")
+  savedReports           SavedReport[]       @relation("SavedReports")
+  offeringWeeksPrepared  OfferingWeek[]      @relation("OfferingPreparedBy")
+  offeringWeeksConfirmed OfferingWeek[]      @relation("OfferingConfirmedBy")
 }
 
 /// Church-wide offices: First Elder, Pastor, Treasurer, Clerk, Administrator...
@@ -116,12 +118,18 @@ model Department {
   isActive        Boolean  @default(true)
   elderInChargeId String?
   elderInCharge   User?    @relation("DepartmentElder", fields: [elderInChargeId], references: [id])
+  /// Spends on behalf of other departments (e.g. Administration): its expenses say which department they're for
+  spendsForOthers Boolean  @default(false)
+  /// Has its own bank deposit (e.g. Welfare, Saints Support Fund): its income is banked separately, not with Auxiliary
+  ownDeposit      Boolean  @default(false)
   createdAt       DateTime @default(now())
 
-  memberships Membership[]
-  requests    Request[]
-  plans       DeptPlan[]
-  reports     DeptReport[]
+  memberships   Membership[]
+  requests      Request[]      @relation("RequestDepartment")
+  spentFor      Request[]      @relation("SpentForDepartment")
+  offeringItems OfferingItem[] @relation("OfferingDepartment")
+  plans         DeptPlan[]
+  reports       DeptReport[]
 }
 
 /// Time-bound placement of a person in a department. Moving people between years
@@ -242,20 +250,26 @@ model Request {
   createdAt             DateTime  @default(now())
   updatedAt             DateTime  @updatedAt
 
-  type          RequestType       @relation(fields: [typeId], references: [id])
-  requester     User              @relation("Requester", fields: [requesterId], references: [id])
-  department    Department        @relation(fields: [departmentId], references: [id])
-  lineItems     LineItem[]
-  approvals     RequestApproval[]
-  attachments   Attachment[]
-  activities    Activity[]
-  views         RequestView[]
-  settleAccount PaymentAccount?   @relation(fields: [settleAccountId], references: [id])
+  type            RequestType       @relation(fields: [typeId], references: [id])
+  requester       User              @relation("Requester", fields: [requesterId], references: [id])
+  department      Department        @relation("RequestDepartment", fields: [departmentId], references: [id])
+  /// For a department that spends on behalf of others (e.g. Administration): the department the money is for
+  forDepartmentId String?
+  forDepartment   Department?       @relation("SpentForDepartment", fields: [forDepartmentId], references: [id])
+  /// How a payment / receipt was spread across church accounts (one row when it all came from one account)
+  splits          PaymentSplit[]
+  lineItems       LineItem[]
+  approvals       RequestApproval[]
+  attachments     Attachment[]
+  activities      Activity[]
+  views           RequestView[]
+  settleAccount   PaymentAccount?   @relation(fields: [settleAccountId], references: [id])
 
   @@index([status])
   @@index([departmentId])
   @@index([requesterId])
   @@index([settleAccountId])
+  @@index([forDepartmentId])
 }
 
 model LineItem {
@@ -585,14 +599,15 @@ model StoredFile {
 
 /// Church accounts money is paid from or received into, e.g. Main account, Auxiliary, Welfare (set up by an admin)
 model PaymentAccount {
-  id        String    @id @default(cuid())
-  name      String    @unique
+  id        String         @id @default(cuid())
+  name      String         @unique
   /// Optional: bank, branch, account number, MoMo number…
   details   String?
-  isActive  Boolean   @default(true)
-  sortOrder Int       @default(0)
-  createdAt DateTime  @default(now())
+  isActive  Boolean        @default(true)
+  sortOrder Int            @default(0)
+  createdAt DateTime       @default(now())
   requests  Request[]
+  splits    PaymentSplit[]
 }
 
 /// A report someone built on the Reports page and saved for everyone with report access to reuse
@@ -604,4 +619,70 @@ model SavedReport {
   createdById String
   createdAt   DateTime @default(now())
   createdBy   User     @relation("SavedReports", fields: [createdById], references: [id], onDelete: Cascade)
+}
+
+/// Part of a payment (expense) or receipt (income) taken from / put into one church account
+model PaymentSplit {
+  id        String         @id @default(cuid())
+  requestId String
+  accountId String
+  amount    Float
+  request   Request        @relation(fields: [requestId], references: [id], onDelete: Cascade)
+  account   PaymentAccount @relation(fields: [accountId], references: [id])
+
+  @@index([requestId])
+  @@index([accountId])
+}
+
+/// A kind of offering taken at church (Tithe, Combined Budget, Bible Society, Annual Thanksgiving…) and how it is shared
+model OfferingItem {
+  id            String          @id @default(cuid())
+  name          String          @unique
+  /// REGULAR: on every week's record. OCCASIONAL: added when there is an offering for it.
+  kind          String          @default("OCCASIONAL")
+  /// Share of each amount, in percent (adds up to 100)
+  localPct      Float           @default(100)
+  conferencePct Float           @default(0)
+  districtPct   Float           @default(0)
+  sortOrder     Int             @default(0)
+  isActive      Boolean         @default(true)
+  /// A department that records this income itself (e.g. Children's Ministries): the week pre-fills from its income records
+  departmentId  String?
+  createdAt     DateTime        @default(now())
+  entries       OfferingEntry[]
+  department    Department?     @relation("OfferingDepartment", fields: [departmentId], references: [id])
+}
+
+/// One service's offerings (normally a Sabbath), entered by the treasury
+model OfferingWeek {
+  id            String          @id @default(cuid())
+  /// The service date, e.g. the Sabbath
+  date          DateTime        @unique
+  notes         String?
+  preparedById  String?
+  confirmedById String?
+  confirmedAt   DateTime?
+  createdAt     DateTime        @default(now())
+  updatedAt     DateTime        @updatedAt
+  preparedBy    User?           @relation("OfferingPreparedBy", fields: [preparedById], references: [id])
+  confirmedBy   User?           @relation("OfferingConfirmedBy", fields: [confirmedById], references: [id])
+  entries       OfferingEntry[]
+}
+
+/// An amount for one item in one week, with the split it was recorded under (so later changes don't rewrite history)
+model OfferingEntry {
+  id            String       @id @default(cuid())
+  weekId        String
+  itemId        String
+  amount        Float
+  /// what was typed, e.g. "7386.5+20"
+  entered       String?
+  localPct      Float
+  conferencePct Float
+  districtPct   Float
+  week          OfferingWeek @relation(fields: [weekId], references: [id], onDelete: Cascade)
+  item          OfferingItem @relation(fields: [itemId], references: [id])
+
+  @@unique([weekId, itemId])
+  @@index([itemId])
 }

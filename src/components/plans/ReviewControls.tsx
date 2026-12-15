@@ -1,4 +1,5 @@
 "use client";
+import { StickyForm } from "@/components/StickyForm";
 import { useActionState, useState } from "react";
 import { Check, Minus, X, CalendarClock, ThumbsUp, ThumbsDown, Undo2, CheckCircle2 } from "lucide-react";
 import { completeReview, elderDecidePlan, reviewBudgetLine, reviewProgramme } from "@/app/(app)/plans/actions";
@@ -14,7 +15,7 @@ export function ApproveOrReturn({
   const [state, act] = useActionState(action, null);
   if (state?.ok) return <Flash ok={state.ok} />;
   return (
-    <form action={act} className="card overflow-hidden ring-2 ring-brand-500/30">
+    <StickyForm action={act} className="card overflow-hidden ring-2 ring-brand-500/30">
       <div className="brand-gradient px-5 py-3 text-white">
         <p className="text-[11px] font-bold uppercase tracking-wider text-white/75">Your action</p>
         <p className="font-bold">Elder in Charge approval</p>
@@ -27,7 +28,7 @@ export function ApproveOrReturn({
         <SubmitButton name="decision" value="APPROVE" className="btn-primary w-full !py-3"><CheckCircle2 size={17} /> {approveLabel}</SubmitButton>
         <SubmitButton name="decision" value="RETURN" className="btn-secondary w-full"><Undo2 size={16} /> Return for changes</SubmitButton>
       </div>
-    </form>
+    </StickyForm>
   );
 }
 
@@ -45,7 +46,7 @@ export function BudgetLineReview({
     ["REJECTED", "Decline", X, "has-[:checked]:bg-rose-600 has-[:checked]:text-white"],
   ];
   return (
-    <form action={act} className="mt-2 space-y-2">
+    <StickyForm action={act} className="mt-2 space-y-2">
       <input type="hidden" name="lineId" value={line.id} />
       <div className="flex flex-wrap items-center gap-1.5">
         {opts.map(([v, l, Icon, on]) => (
@@ -70,7 +71,7 @@ export function BudgetLineReview({
           <SubmitButton className="btn-secondary !py-1.5 text-xs">Save</SubmitButton>
         </div>
       )}
-    </form>
+    </StickyForm>
   );
 }
 
@@ -86,7 +87,7 @@ export function ProgrammeReview({
     ["NOT_RECOMMENDED", "Not recommended", ThumbsDown, "has-[:checked]:bg-rose-600 has-[:checked]:text-white"],
   ];
   return (
-    <form action={act} className="mt-2 space-y-2">
+    <StickyForm action={act} className="mt-2 space-y-2">
       <input type="hidden" name="programmeId" value={prog.id} />
       <div className="flex flex-wrap items-center gap-1.5">
         {opts.map(([v, l, Icon, on]) => (
@@ -111,20 +112,20 @@ export function ProgrammeReview({
           <SubmitButton className="btn-secondary !py-1.5 text-xs">Save</SubmitButton>
         </div>
       )}
-    </form>
+    </StickyForm>
   );
 }
 
 export function CompleteReviewButton({ planId, kind, ready, label }: { planId: string; kind: "BUDGET" | "PROGRAMME"; ready: boolean; label: string }) {
   const [state, act] = useActionState(completeReview, null);
   return (
-    <form action={act} className="space-y-2">
+    <StickyForm action={act} className="space-y-2">
       <input type="hidden" name="planId" value={planId} />
       <input type="hidden" name="kind" value={kind} />
       <Flash error={state?.error} ok={state?.ok} />
       <SubmitButton className={`w-full ${ready ? "btn-primary" : "btn-secondary"}`}>
         <CheckCircle2 size={16} /> {label}
       </SubmitButton>
-    </form>
+    </StickyForm>
   );
 }

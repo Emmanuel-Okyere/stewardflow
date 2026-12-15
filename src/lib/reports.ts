@@ -18,6 +18,7 @@ export type Measure = keyof typeof MEASURES;
 export const DIMENSIONS = {
   account: "Account",
   department: "Department",
+  spentFor: "Spent for department",
   type: "Request type",
   month: "Month",
   quarter: "Quarter",
@@ -84,6 +85,7 @@ export function templates(year = new Date().getFullYear()) {
     { q: "Which accounts did payments go through, and how much?", p: { measure: "paid", by: "account", ...yr } },
     { q: "How much did each account pay out each month?", p: { measure: "paid", by: "account", split: "month", ...yr } },
     { q: "How much income went into each account?", p: { measure: "received", by: "account", ...yr } },
+    { q: "Spending by the department it was for (including Administration's)", p: { measure: "paid", by: "spentFor", ...yr } },
     { q: "Spending by department, quarter by quarter", p: { measure: "approved", by: "department", split: "quarter", ...yr } },
     { q: "Who received the most money?", p: { measure: "paid", by: "payee", ...yr } },
     { q: "How were payments made (cash, cheque, MoMo)?", p: { measure: "paid", by: "method", split: "account", ...yr } },
@@ -103,6 +105,8 @@ const select = {
   department: { select: { name: true } },
   requester: { select: { name: true } },
   settleAccount: { select: { name: true } },
+  forDepartment: { select: { name: true } },
+  splits: { select: { accountId: true, amount: true, account: { select: { name: true } } } },
 } satisfies Prisma.RequestSelect;
 type Row = Prisma.RequestGetPayload<{ select: typeof select }>;
 
@@ -114,11 +118,12 @@ function when(r: Row, basis: ReportParams["basis"]) {
 }
 
 /** The label (and a sort key for dates) a request falls under for a dimension */
-function keyOf(r: Row, d: Dimension, basis: ReportParams["basis"]): [string, string] {
+function keyOf(r: Row, d: Dimension, basis: ReportParams["basis"], account?: string | null): [string, string] {
   const t = when(r, basis);
   switch (d) {
-    case "account": return [r.settleAccount?.name ?? (r.settledAt ? "No account recorded" : "Not paid yet"), ""];
+    case "account": return [account ?? r.settleAccount?.name ?? (r.settledAt ? "No account recorded" : "Not paid yet"), ""];
     case "department": return [r.department.name, ""];
+    case "spentFor": return [r.forDepartment?.name ?? r.department.name, ""];
     case "type": return [r.type.name, ""];
     case "method": return [r.settleMethod ?? "Not paid yet", ""];
     case "payee": return [r.payee ?? r.requester.name, ""];
@@ -155,15 +160,24 @@ export async function runReport(p: ReportParams) {
   const cells = new Map<string, { value: number; count: number }>();
   const cellKey = (a: string, b: string) => `${a}\u0000${b}`;
 
+  // A payment split across accounts is counted as one piece per account (its share), when accounts matter
+  const byAccount = p.by === "account" || p.split === "account" || !!p.account;
   for (const r of rows) {
-    const [rk, rs] = keyOf(r, p.by, p.basis);
-    const [ck, cs] = p.split ? keyOf(r, p.split, p.basis) : ["Total", ""];
-    rowKeys.set(rk, rs);
-    colKeys.set(ck, cs);
-    const c = cells.get(cellKey(rk, ck)) ?? { value: 0, count: 0 };
-    c.value += valueOf(r, p.measure);
-    c.count++;
-    cells.set(cellKey(rk, ck), c);
+    const whole = r.settleAmount ?? r.amount;
+    const pieces: { account: string | null; share: number }[] =
+      byAccount && r.splits.length && whole > 0
+        ? r.splits.filter((x) => !p.account || x.accountId === p.account).map((x) => ({ account: x.account.name, share: x.amount / whole }))
+        : [{ account: null, share: 1 }];
+    for (const piece of pieces) {
+      const [rk, rs] = keyOf(r, p.by, p.basis, piece.account);
+      const [ck, cs] = p.split ? keyOf(r, p.split, p.basis, piece.account) : ["Total", ""];
+      rowKeys.set(rk, rs);
+      colKeys.set(ck, cs);
+      const c = cells.get(cellKey(rk, ck)) ?? { value: 0, count: 0 };
+      c.value += valueOf(r, p.measure) * (p.measure === "count" ? 1 : piece.share);
+      c.count++;
+      cells.set(cellKey(rk, ck), c);
+    }
   }
 
   const total = (pred: (k: string) => boolean) =>
@@ -208,7 +222,7 @@ export async function runReport(p: ReportParams) {
 /** One sentence answering the question, e.g. "GH₵12,300 was paid out from 3 accounts between 1 Jan and 30 Nov 2026 (45 payments)." */
 export function headline(p: ReportParams, r: ReportResult, fmt: (n: number) => string, range: string) {
   const names: Record<Dimension, [string, string]> = {
-    account: ["account", "accounts"], department: ["department", "departments"], type: ["request type", "request types"],
+    account: ["account", "accounts"], department: ["department", "departments"], spentFor: ["department", "departments"], type: ["request type", "request types"],
     month: ["month", "months"], quarter: ["quarter", "quarters"], method: ["payment method", "payment methods"],
     payee: ["person", "people"], requester: ["person", "people"], status: ["status", "statuses"],
   };

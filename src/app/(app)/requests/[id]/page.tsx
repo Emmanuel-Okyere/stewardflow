@@ -44,6 +44,8 @@ export default async function RequestPage({ params, searchParams }: { params: Pr
       activities: { where: { action: { not: "ESCALATED" } }, orderBy: { createdAt: "asc" }, include: { user: true } },
       views: { include: { user: true }, orderBy: { firstViewedAt: "asc" } },
       settleAccount: true,
+      splits: { include: { account: { select: { name: true } } }, orderBy: { amount: "desc" } },
+      forDepartment: { select: { name: true } },
     },
   });
 
@@ -56,10 +58,10 @@ export default async function RequestPage({ params, searchParams }: { params: Pr
   const org = await requireOrg();
   const settledBy = r.settledById ? (await db.user.findUnique({ where: { id: r.settledById }, select: { name: true } }))?.name : null;
   const isTreasury = user.isAdmin || user.roleKeys.some((k) => ["TREASURER", "ASST_TREASURER"].includes(k));
-  // active accounts, plus the one already on a payment being corrected
-  const loadAccounts = (keepId: string | null) =>
+  // active accounts, plus those already on a payment being corrected
+  const loadAccounts = (keepIds: (string | null)[]) =>
     db.paymentAccount.findMany({
-      where: { OR: [{ isActive: true }, ...(keepId ? [{ id: keepId }] : [])] },
+      where: { OR: [{ isActive: true }, { id: { in: keepIds.filter((x): x is string => !!x) } }] },
       orderBy: [{ sortOrder: "asc" }, { name: "asc" }],
       select: { id: true, name: true, details: true },
     });
@@ -198,6 +200,7 @@ export default async function RequestPage({ params, searchParams }: { params: Pr
                   </div>
                 )}
                 <div><dt className="label">Department</dt><dd className="font-semibold">{r.department.name}</dd></div>
+                {r.forDepartment && <div><dt className="label">Spent for</dt><dd className="font-semibold">{r.forDepartment.name}</dd></div>}
                 <div><dt className="label">Raised by</dt><dd className="font-semibold">{r.requester.name}</dd></div>
                 {r.type.category === "INCOME" ? <div><dt className="label">Brought in by</dt><dd className="font-semibold">{r.payee ?? r.requester.name}</dd></div> : r.type.hasAmount && <div><dt className="label">Pay to</dt><dd className="font-semibold">{r.payee ?? r.requester.name}</dd></div>}
                 <div><dt className="label">{r.type.category === "INCOME" ? "Date received" : "Needed by"}</dt><dd className="font-semibold">{date(r.neededBy)}</dd></div>
@@ -283,7 +286,7 @@ export default async function RequestPage({ params, searchParams }: { params: Pr
               signatureUrl={fileUrl(user.signatureKey)}
               settlement={
                 pending.capturesSettlement
-                  ? { category: r.type.category, declared: r.amount, currency: r.currency, payee: r.payee ?? r.requester.name, people: await loadPeople(), accounts: await loadAccounts(null) }
+                  ? { category: r.type.category, declared: r.amount, currency: r.currency, payee: r.payee ?? r.requester.name, people: await loadPeople(), accounts: await loadAccounts([]) }
                   : null
               }
             />
@@ -305,7 +308,7 @@ export default async function RequestPage({ params, searchParams }: { params: Pr
               settledBy={settledBy}
               payeeName={r.payee ?? r.requester.name}
               people={isTreasury && (r.settledAt || (r.status === "APPROVED" && r.type.category === "EXPENSE")) ? await loadPeople() : []}
-              accounts={isTreasury && (r.settledAt || (r.status === "APPROVED" && r.type.category === "EXPENSE")) ? await loadAccounts(r.settleAccountId) : []}
+              accounts={isTreasury && (r.settledAt || (r.status === "APPROVED" && r.type.category === "EXPENSE")) ? await loadAccounts([r.settleAccountId, ...r.splits.map((x) => x.accountId)]) : []}
               canEditPayment={isTreasury && !!r.settledAt}
             />
           )}

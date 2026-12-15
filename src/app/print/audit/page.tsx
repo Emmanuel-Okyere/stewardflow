@@ -2,7 +2,7 @@ import { redirect } from "next/navigation";
 import { requireUser } from "@/lib/auth";
 import { requireOrg } from "@/lib/org";
 import { fileUrl } from "@/lib/storage";
-import { date, money, plural } from "@/lib/format";
+import { accountsLabel, date, deptLabel, money, plural } from "@/lib/format";
 import { requestDocs } from "@/lib/documents";
 import { auditChecks, auditTotals, basisDate, BASIS_LABEL, loadAuditRequests, parseFilters, STATUS_OPTIONS } from "@/lib/audit";
 import { db } from "@/lib/db";
@@ -162,11 +162,11 @@ export default async function AuditPack({ searchParams }: { searchParams: Promis
                     <td className="whitespace-nowrap py-1.5 pr-2">{date(basisDate(r, f.basis))}</td>
                     <td className="whitespace-nowrap pr-2 font-mono">{r.refNo}{flaggedIds.has(r.id) ? " *" : ""}</td>
                     <td className="pr-2"><b>{r.title}</b><br />{r.type.name} · {r.requester.name}{!income && r.payee && r.payee !== r.requester.name ? ` · pay to ${r.payee}` : ""}</td>
-                    <td className="pr-2">{r.department.name}</td>
+                    <td className="pr-2">{deptLabel(r)}</td>
                     <td className="whitespace-nowrap pr-2 text-right font-semibold">{income ? "+" : ""}{fmt(r.amount)}</td>
                     <td className="pr-2">{STATUS_TEXT[r.status] ?? r.status}</td>
                     <td className="whitespace-nowrap pr-2 font-mono">{[r.docNo, r.certNo].filter(Boolean).join(" ") || "—"}</td>
-                    <td>{r.settleMethod ? `${fmt(r.settleAmount ?? r.amount)} ${r.settleMethod}${r.settleRef ? ` ${r.settleRef}` : ""}, ${date(r.settleDate)}${r.settleAccount ? ` (${r.settleAccount.name})` : ""}` : "—"}</td>
+                    <td>{r.settleMethod ? `${fmt(r.settleAmount ?? r.amount)} ${r.settleMethod}${r.settleRef ? ` ${r.settleRef}` : ""}, ${date(r.settleDate)}${accountsLabel(r) ? ` (${accountsLabel(r)})` : ""}` : "—"}</td>
                   </tr>
                 );
               })}

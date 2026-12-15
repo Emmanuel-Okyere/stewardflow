@@ -35,6 +35,17 @@ export async function saveRequest(_: unknown, fd: FormData): Promise<{ error?: s
   const allowedDept = anyDepartment(user) || user.departmentIds.includes(departmentId) || user.elderDepartmentIds.includes(departmentId);
   if (!departmentId || !allowedDept) return { error: "Choose a department" };
 
+  // A department that spends on behalf of others (e.g. Administration) must say which department an expense is for
+  const dept = await db.department.findUnique({ where: { id: departmentId }, select: { spendsForOthers: true, name: true } });
+  let forDepartmentId: string | null = null;
+  if (type.category === "EXPENSE" && dept?.spendsForOthers) {
+    forDepartmentId = String(fd.get("forDepartmentId") || "") || null;
+    const target = forDepartmentId
+      ? await db.department.findFirst({ where: { AND: [{ id: forDepartmentId }, { id: { not: departmentId } }], isActive: true }, select: { id: true } })
+      : null;
+    if (!target) return { error: `Choose the department ${dept.name} is spending for` };
+  }
+
   const title = String(fd.get("title") || "").trim();
   if (!title) return { error: "Give the request a title" };
 
@@ -73,6 +84,7 @@ export async function saveRequest(_: unknown, fd: FormData): Promise<{ error?: s
     expenseNature: type.category === "EXPENSE" ? (nature === "PERSONAL" ? "PERSONAL" : "OFFICIAL") : null,
     typeId: type.id,
     departmentId,
+    forDepartmentId,
     title,
     description: String(fd.get("description") || "").trim() || null,
     amount,
@@ -204,6 +216,11 @@ function settlementFrom(fd: FormData): Settlement {
     party: g("settleParty"),
     paidTo: g("paidTo"),
     accountId: g("settleAccountId"),
+    // one row per account the payment was split across
+    splits: fd.getAll("splitAccount").map((acct, i) => {
+      const raw = String(fd.getAll("splitAmount")[i] ?? "").replace(/,/g, "").trim();
+      return { accountId: String(acct), amount: raw ? Number(raw) : null };
+    }),
   };
 }
 

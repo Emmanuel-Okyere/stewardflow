@@ -1,5 +1,6 @@
 "use client";
-import { useActionState } from "react";
+import { StickyForm } from "@/components/StickyForm";
+import { useActionState, useEffect, useState } from "react";
 import { Flash } from "./ui";
 import { SubmitButton } from "./SubmitButton";
 
@@ -16,11 +17,14 @@ export function ActionForm({
   submitClass?: string;
 }) {
   const [state, act] = useActionState(action, null);
+  // start fresh after a successful save (e.g. ready to add the next item); keep the values when it was refused
+  const [round, setRound] = useState(0);
+  useEffect(() => { if (state?.ok) setRound((r) => r + 1); }, [state]);
   return (
-    <form action={act} className={className}>
+    <StickyForm key={round} action={act} className={className}>
       <Flash error={state?.error} ok={state?.ok} />
       {children}
       {submit && <SubmitButton className={submitClass}>{submit}</SubmitButton>}
-    </form>
+    </StickyForm>
   );
 }

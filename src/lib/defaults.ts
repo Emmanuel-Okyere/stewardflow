@@ -86,6 +86,10 @@ export const DEFAULT_COMMITTEES = [
 
 /** Idempotently creates the default offices, committees and request types */
 export async function ensureDefaults() {
+  if ((await db.offeringItem.count()) === 0) {
+    const { DEFAULT_OFFERING_ITEMS } = await import("./offerings");
+    await db.offeringItem.createMany({ data: DEFAULT_OFFERING_ITEMS.map((x, sortOrder) => ({ ...x, sortOrder: x.kind === "REGULAR" ? sortOrder : 10 + sortOrder })) });
+  }
   if ((await db.paymentAccount.count()) === 0) {
     await db.paymentAccount.createMany({
       data: ["Main account", "Auxiliary account", "Welfare account"].map((name, sortOrder) => ({ name, sortOrder })),

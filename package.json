@@ -5,6 +5,8 @@
   "description": "StewardFlow \u2013 church requisitions, income and approval workflows",
   "scripts": {
     "dev": "node --env-file-if-exists=.env scripts/prisma.mjs generate && next dev --turbopack -p 3100",
+    "dev:local": "DATABASE_URL=postgresql://$(whoami)@localhost:5432/stewardflow_local APP_ORIGIN=http://localhost:3200 sh -c 'node scripts/prisma.mjs generate && next dev --turbopack -p 3200'",
+    "db:local": "DATABASE_URL=postgresql://$(whoami)@localhost:5432/stewardflow_local sh -c '(createdb stewardflow_local 2>/dev/null || /opt/homebrew/opt/postgresql@15/bin/createdb stewardflow_local 2>/dev/null || true) && node scripts/prisma.mjs migrate deploy && tsx --conditions=react-server prisma/seed.ts'",
     "build": "node --env-file-if-exists=.env scripts/prisma.mjs generate && next build",
     "start": "next start -p 3100",
     "lint": "next lint",

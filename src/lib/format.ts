@@ -53,3 +53,17 @@ export const APPROVER_KINDS = ["LINE_MANAGER", "DEPARTMENT_ELDER", "DEPARTMENT_H
 export function plural(n: number, one: string, many = `${one}s`) {
   return `${n} ${n === 1 ? one : many}`;
 }
+
+/** "Administration (for Youth Ministries)" when a department spent on behalf of another */
+export function deptLabel(r: { department: { name: string }; forDepartment?: { name: string } | null }) {
+  return r.forDepartment ? `${r.department.name} (for ${r.forDepartment.name})` : r.department.name;
+}
+
+/** The account(s) a payment used: "Main account" or "Main account GH₵700.00 + Welfare account GH₵300.00" */
+export function accountsLabel(
+  r: { currency?: string; settleAccount?: { name: string } | null; splits?: { amount: number; account: { name: string } }[] },
+  currency = r.currency ?? "GHS",
+) {
+  if (r.splits && r.splits.length > 1) return r.splits.map((x) => `${x.account.name} ${money(x.amount, currency)}`).join(" + ");
+  return r.splits?.[0]?.account.name ?? r.settleAccount?.name ?? null;
+}

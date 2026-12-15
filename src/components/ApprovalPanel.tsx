@@ -1,4 +1,5 @@
 "use client";
+import { StickyForm } from "@/components/StickyForm";
 import { useActionState, useState } from "react";
 import { CheckCircle2, Undo2, XCircle, Eye, PenLine } from "lucide-react";
 import Link from "next/link";
@@ -21,7 +22,7 @@ export function ApprovalPanel({
   const [reviewed, setReviewed] = useState(false);
   if (state?.ok) return <Flash ok={state.ok} />;
   return (
-    <form id="your-action" action={action} className="card scroll-mt-20 overflow-hidden ring-2 ring-brand-500/30">
+    <StickyForm id="your-action" action={action} className="card scroll-mt-20 overflow-hidden ring-2 ring-brand-500/30">
       <div className="brand-gradient px-5 py-3.5 text-white">
         <p className="text-[11px] font-bold uppercase tracking-wider text-white/75">Your action</p>
         <p className="font-bold">{stepName}</p>
@@ -64,7 +65,7 @@ export function ApprovalPanel({
           </div>
         </div>
       </div>
-    </form>
+    </StickyForm>
   );
 }
 

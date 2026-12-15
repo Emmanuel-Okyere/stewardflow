@@ -1,4 +1,5 @@
 "use client";
+import { StickyForm } from "@/components/StickyForm";
 import { useActionState, useMemo, useState } from "react";
 import { Plus, Trash2, Paperclip, Send, Save, Info } from "lucide-react";
 import { saveRequest } from "@/app/(app)/requests/actions";
@@ -15,7 +16,7 @@ type TypeInfo = {
 };
 
 export function RequestForm({
-  type, departments, people = [], me = "", currency, initial, existingAttachments = 0, thresholds, maxFileMb = 8, maxTotalMb = 12,
+  type, departments, everyDepartment = [], people = [], me = "", currency, initial, existingAttachments = 0, thresholds, maxFileMb = 8, maxTotalMb = 12,
 }: {
   /** members who can be paid, and the person filling the form (the default) */
   people?: { id: string; name: string; deptIds?: string[] }[];
@@ -24,11 +25,13 @@ export function RequestForm({
   maxTotalMb?: number;
   thresholds: { voucherLimit: number; sdaThreshold: number };
   type: TypeInfo;
-  departments: { id: string; name: string }[];
+  departments: { id: string; name: string; spendsForOthers?: boolean }[];
+  /** every department, for "Spent for" */
+  everyDepartment?: { id: string; name: string }[];
   currency: string;
   existingAttachments?: number;
   initial?: {
-    id: string; title: string; description: string | null; departmentId: string; payee: string | null;
+    id: string; title: string; description: string | null; departmentId: string; forDepartmentId?: string | null; payee: string | null;
     neededBy: string | null; amount: number; items: Item[]; expenseNature?: string | null;
   };
 }) {
@@ -37,6 +40,7 @@ export function RequestForm({
   const [amount, setAmount] = useState(String(initial?.amount || ""));
   const [files, setFiles] = useState<{ name: string; size: number; tooBig: boolean }[]>([]);
   const [deptId, setDeptId] = useState(initial?.departmentId ?? departments[0]?.id ?? "");
+  const [forDeptId, setForDeptId] = useState(initial?.forDepartmentId ?? "");
   const [broughtBy, setBroughtBy] = useState(initial?.payee ?? me);
   const [shrinking, setShrinking] = useState(false);
 
@@ -60,10 +64,12 @@ export function RequestForm({
   const fmt = (n: number) => new Intl.NumberFormat("en-GH", { style: "currency", currency }).format(n);
   const update = (i: number, k: keyof Item, v: string) => setItems((xs) => xs.map((x, j) => (j === i ? { ...x, [k]: v } : x)));
   const income = type.category === "INCOME";
+  // e.g. Administration: its expenses must say which department they're for
+  const spendsFor = type.category === "EXPENSE" ? departments.find((d) => d.id === deptId && d.spendsForOthers) : undefined;
   const expense = type.category === "EXPENSE";
 
   return (
-    <form action={action} className="grid gap-6 xl:grid-cols-[1fr_320px]">
+    <StickyForm action={action} className="grid gap-6 xl:grid-cols-[1fr_320px]">
       <div className="space-y-6">
         <Flash error={state?.error} />
         <input type="hidden" name="typeId" value={type.id} />
@@ -83,6 +89,20 @@ export function RequestForm({
               </SearchSelect>
             </div>
           </div>
+          {spendsFor && (
+            <div className="rounded-xl border border-brand-200 bg-brand-50/50 p-3 sm:flex sm:items-center sm:gap-4">
+              <div className="mb-2 sm:mb-0 sm:w-56">
+                <label className="label !mb-0.5">Spent for</label>
+                <p className="text-xs text-muted">Which department is {spendsFor.name} spending for?</p>
+              </div>
+              <div className="flex-1">
+                <SearchSelect name="forDepartmentId" required value={forDeptId} onChange={setForDeptId} className="input">
+                  <option value="">Choose the department…</option>
+                  {everyDepartment.filter((d) => d.id !== deptId).map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
+                </SearchSelect>
+              </div>
+            </div>
+          )}
           <div>
             <label className="label">{expense ? "Special instruction" : "Details"}</label>
             <textarea name="description" rows={4} defaultValue={initial?.description ?? ""} className="input" placeholder="What is this for?" />
@@ -239,6 +259,6 @@ export function RequestForm({
           </SubmitButton>
         </div>
       </aside>
-    </form>
+    </StickyForm>
   );
 }

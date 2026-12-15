@@ -1,4 +1,5 @@
 "use client";
+import { StickyForm } from "@/components/StickyForm";
 import { useActionState } from "react";
 import { Flash } from "./ui";
 import { SignaturePad } from "./SignaturePad";
@@ -11,12 +12,12 @@ export function SignatureForm({
 }: { action: (s: Result, fd: FormData) => Promise<Result>; name: string; hidden?: Record<string, string>; label?: string }) {
   const [state, act] = useActionState(action, null);
   return (
-    <form action={act} className="space-y-4">
+    <StickyForm action={act} className="space-y-4">
       <Flash error={state?.error} ok={state?.ok} />
       {hidden && Object.entries(hidden).map(([k, v]) => <input key={k} type="hidden" name={k} value={v} />)}
       <SignaturePad defaultName={name} />
       <SubmitButton>{label}</SubmitButton>
-    </form>
+    </StickyForm>
   );
 }
 
@@ -25,10 +26,10 @@ export function SimpleForm({
 }: { action: (s: Result, fd: FormData) => Promise<Result>; children: React.ReactNode; submit: string }) {
   const [state, act] = useActionState(action, null);
   return (
-    <form action={act} className="space-y-4">
+    <StickyForm action={act} className="space-y-4">
       <Flash error={state?.error} ok={state?.ok} />
       {children}
       <SubmitButton>{submit}</SubmitButton>
-    </form>
+    </StickyForm>
   );
 }

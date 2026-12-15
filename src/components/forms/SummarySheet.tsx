@@ -1,7 +1,7 @@
 import { Church } from "lucide-react";
 import type { Prisma } from "@prisma/client";
 import { fileUrl } from "@/lib/storage";
-import { date, money, plural } from "@/lib/format";
+import { accountsLabel, date, deptLabel, money, plural } from "@/lib/format";
 
 const DECISION: Record<string, string> = { APPROVED: "Approved", REJECTED: "Declined", RETURNED: "Returned", SKIPPED: "Not required", PENDING: "Pending", WAITING: "Pending" };
 
@@ -12,6 +12,8 @@ export type PrintRequest = Prisma.RequestGetPayload<{
     approvals: { include: { actedBy: true } };
     attachments: true;
     settleAccount: true;
+    forDepartment: true;
+    splits: { include: { account: true } };
   };
 }>;
 
@@ -50,7 +52,7 @@ export function SummarySheet({ r, org, user }: { r: PrintRequest; org: Org; user
       <div className="relative space-y-6 px-6 py-6 sm:px-10">
         <section className="grid grid-cols-2 gap-x-6 gap-y-3 text-sm sm:grid-cols-3">
           <Field label="Title" value={r.title} wide />
-          <Field label="Department" value={r.department.name} />
+          <Field label="Department" value={deptLabel(r)} />
           <Field label="Raised by" value={r.requester.name} />
           {income ? <Field label="Brought in by" value={r.payee ?? r.requester.name} /> : <Field label="Pay to" value={r.payee ?? r.requester.name} />}
           <Field label="Date submitted" value={date(r.submittedAt)} />
@@ -60,7 +62,7 @@ export function SummarySheet({ r, org, user }: { r: PrintRequest; org: Org; user
               <>
                 <Field label={income ? "Amount received" : "Amount paid"} value={money(r.settleAmount ?? r.amount, r.currency)} strong />
                 <Field label={income ? "Received via" : "Paid by"} value={[r.settleMethod, r.settleRef].filter(Boolean).join(" · ")} />
-                {r.settleAccount && <Field label={income ? "Paid into" : "Paid from"} value={r.settleAccount.name} />}
+                {accountsLabel(r) && <Field label={income ? "Paid into" : "Paid from"} value={accountsLabel(r)!} />}
                 <Field label={income ? "Date received" : "Date paid"} value={date(r.settleDate)} />
               </>
             )}

@@ -3,7 +3,7 @@ import { requireUser } from "@/lib/auth";
 import { requireOrg } from "@/lib/org";
 import { db } from "@/lib/db";
 import { fileUrl } from "@/lib/storage";
-import { date, money, plural } from "@/lib/format";
+import { accountsLabel, date, deptLabel, money, plural } from "@/lib/format";
 import { BOOK, bookQuery, loadBook, parseBook, stage, STAGES, summarize } from "@/lib/finance-book";
 import { PrintButton } from "@/components/PrintButton";
 
@@ -90,9 +90,9 @@ export default async function PrintBook({ searchParams }: { searchParams: Promis
                 {d.rows.map((r) => (
                   <tr key={r.id} className="border-b border-line align-top">
                     <td className="whitespace-nowrap py-1.5 pr-2 font-mono">{r.refNo}</td>
-                    <td className="pr-2"><b>{r.title}</b><br />{r.department.name} · {income ? r.payee ?? r.requester.name : r.requester.name}{!income && r.payee && r.payee !== r.requester.name ? ` · pay to ${r.payee}` : ""}</td>
+                    <td className="pr-2"><b>{r.title}</b><br />{deptLabel(r)} · {income ? r.payee ?? r.requester.name : r.requester.name}{!income && r.payee && r.payee !== r.requester.name ? ` · pay to ${r.payee}` : ""}</td>
                     <td className="pr-2">{STAGES[kind][stage(r, kind)] || r.status}</td>
-                    <td className="pr-2">{r.settledAt ? [`${fmt(r.settleAmount ?? r.amount)} ${r.settleMethod}${r.settleRef ? ` ${r.settleRef}` : ""}`, r.settleAccount?.name, date(r.settleDate)].filter(Boolean).join(", ") : "—"}</td>
+                    <td className="pr-2">{r.settledAt ? [`${fmt(r.settleAmount ?? r.amount)} ${r.settleMethod}${r.settleRef ? ` ${r.settleRef}` : ""}`, accountsLabel(r), date(r.settleDate)].filter(Boolean).join(", ") : "—"}</td>
                     <td className="whitespace-nowrap text-right font-semibold tabular-nums">{fmt(r.amount)}</td>
                   </tr>
                 ))}

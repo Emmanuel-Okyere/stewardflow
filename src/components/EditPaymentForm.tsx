@@ -1,4 +1,5 @@
 "use client";
+import { StickyForm } from "@/components/StickyForm";
 import { useActionState, useEffect, useState } from "react";
 import { Pencil } from "lucide-react";
 import { editPaymentAction } from "@/app/(app)/requests/actions";
@@ -26,7 +27,7 @@ export function EditPaymentForm({
       </>
     );
   return (
-    <form action={action} className="mt-3 space-y-3">
+    <StickyForm action={action} className="mt-3 space-y-3">
       <Flash error={state?.error} />
       <input type="hidden" name="requestId" value={requestId} />
       <SettlementFields category={category} declared={declared} currency={currency} payee={payee} people={people} accounts={accounts} initial={initial} />
@@ -38,6 +39,6 @@ export function EditPaymentForm({
         <SubmitButton className="btn-primary flex-1">Save changes</SubmitButton>
         <button type="button" onClick={() => setOpen(false)} className="btn-ghost">Cancel</button>
       </div>
-    </form>
+    </StickyForm>
   );
 }

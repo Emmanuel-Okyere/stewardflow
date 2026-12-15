@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { Download, Printer, Search, CalendarDays, Banknote, HandCoins, Paperclip } from "lucide-react";
 import { db } from "@/lib/db";
-import { date, money, plural } from "@/lib/format";
+import { accountsLabel, date, deptLabel, money, plural } from "@/lib/format";
 import { BOOK, bookPeriods, bookQuery, loadBook, stage, STAGES, summarize, type BookFilters, type BookRow } from "@/lib/finance-book";
 import { PAYMENT_METHODS, RECEIPT_METHODS } from "@/lib/documents";
 import { LiveFilterForm } from "@/components/LiveFilterForm";
@@ -156,7 +156,7 @@ export async function FinanceBook({ f, currency }: { f: BookFilters; currency: s
                     <span className="min-w-0 flex-1 truncate font-semibold">{r.title}</span>
                     <span className="shrink-0 font-bold tabular-nums">{fmt(r.amount)}</span>
                   </div>
-                  <p className="mt-0.5 truncate text-xs text-muted">{r.refNo} · {r.department.name} · {person(r, income)}</p>
+                  <p className="mt-0.5 truncate text-xs text-muted">{r.refNo} · {deptLabel(r)} · {person(r, income)}</p>
                   <div className="mt-1.5 flex flex-wrap items-center gap-2 text-xs">
                     <StageChip r={r} kind={f.kind} />
                     {r.settledAt && <span className="text-muted">{settled(r, fmt)}</span>}
@@ -174,7 +174,7 @@ export async function FinanceBook({ f, currency }: { f: BookFilters; currency: s
                     <td className="w-[110px] whitespace-nowrap px-4 py-3 font-mono text-xs font-semibold">{r.refNo}</td>
                     <td className="px-3 py-3">
                       <p className="font-semibold text-ink">{r.title}</p>
-                      <p className="text-xs text-muted">{r.department.name} · {income ? "brought in by" : "raised by"} {person(r, income)}{r._count.attachments ? <> · <Paperclip size={11} className="inline" /> {r._count.attachments}</> : null}</p>
+                      <p className="text-xs text-muted">{deptLabel(r)} · {income ? "brought in by" : "raised by"} {person(r, income)}{r._count.attachments ? <> · <Paperclip size={11} className="inline" /> {r._count.attachments}</> : null}</p>
                     </td>
                     <td className="w-[150px] px-3 py-3"><StageChip r={r} kind={f.kind} /></td>
                     <td className="w-[210px] px-3 py-3 text-xs text-muted">{r.settledAt ? settled(r, fmt) : r.docNo || r.certNo ? [r.docNo, r.certNo].filter(Boolean).join(" ") : "—"}</td>
@@ -201,7 +201,7 @@ const person = (r: BookRow, income: boolean) => (income ? r.payee ?? r.requester
 function settled(r: BookRow, fmt: (n: number) => string) {
   return [
     `${fmt(r.settleAmount ?? r.amount)} by ${r.settleMethod}${r.settleRef ? ` ${r.settleRef}` : ""}`,
-    r.settleAccount?.name,
+    accountsLabel(r),
     r.settleDate ? date(r.settleDate) : null,
   ].filter(Boolean).join(" · ");
 }

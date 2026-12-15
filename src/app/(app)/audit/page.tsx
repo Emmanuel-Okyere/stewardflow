@@ -6,7 +6,7 @@ import {
 import { requireUser } from "@/lib/auth";
 import { requireOrg } from "@/lib/org";
 import { db } from "@/lib/db";
-import { date, money, plural } from "@/lib/format";
+import { accountsLabel, date, deptLabel, money, plural } from "@/lib/format";
 import {
   auditChecks, auditTotals, basisDate, BASIS_LABEL, filterQuery, loadAuditRequests, parseFilters, presets, STATUS_OPTIONS, type Check,
 } from "@/lib/audit";
@@ -210,12 +210,12 @@ export default async function AuditPage({ searchParams }: { searchParams: Promis
                           </p>
                         )}
                       </td>
-                      <td className="px-3 py-3 text-muted">{r.department.name}</td>
+                      <td className="px-3 py-3 text-muted">{deptLabel(r)}</td>
                       <td className={`whitespace-nowrap px-3 py-3 text-right font-semibold ${income ? "text-emerald-700" : ""}`}>{income ? "+" : ""}{fmt(r.amount)}</td>
                       <td className="px-3 py-3"><StatusBadge status={r.status} /></td>
                       <td className="whitespace-nowrap px-3 py-3 font-mono text-xs text-muted">{[r.docNo, r.certNo].filter(Boolean).join(" ") || "—"}</td>
                       <td className="px-4 py-3 text-xs text-muted">
-                        {r.settleMethod ? <>{fmt(r.settleAmount ?? r.amount)} · {r.settleMethod}{r.settleRef ? ` ${r.settleRef}` : ""}<br />{date(r.settleDate)}{r.settleAccount ? ` · ${r.settleAccount.name}` : ""}</> : "—"}
+                        {r.settleMethod ? <>{fmt(r.settleAmount ?? r.amount)} · {r.settleMethod}{r.settleRef ? ` ${r.settleRef}` : ""}<br />{date(r.settleDate)}{accountsLabel(r) ? ` · ${accountsLabel(r)}` : ""}</> : "—"}
                       </td>
                     </RowLink>
                   );

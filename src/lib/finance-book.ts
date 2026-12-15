@@ -98,6 +98,8 @@ const select = {
   department: { select: { id: true, name: true } },
   requester: { select: { name: true } },
   settleAccount: { select: { id: true, name: true } },
+  forDepartment: { select: { id: true, name: true } },
+  splits: { select: { accountId: true, amount: true, account: { select: { name: true } } }, orderBy: { amount: "desc" } },
   _count: { select: { attachments: true } },
 } satisfies Prisma.RequestSelect;
 export type BookRow = Prisma.RequestGetPayload<{ select: typeof select }>;
@@ -130,6 +132,13 @@ export const STAGES = {
   income: { done: "Received", owed: "", review: "Awaiting confirmation", back: "Returned", closed: "Declined / cancelled" },
 } as const;
 
+/** Money moved for an item: the full amount, or only the chosen account's share when filtering by account */
+export function moved(r: BookRow, f: Pick<BookFilters, "account">) {
+  const full = r.settleAmount ?? r.amount;
+  if (!f.account || !r.splits.length) return full;
+  return r.splits.filter((x) => x.accountId === f.account).reduce((n, x) => n + x.amount, 0);
+}
+
 export function summarize(rows: BookRow[], f: BookFilters) {
   const sum = (list: BookRow[], pick: (r: BookRow) => number = (r) => r.amount) => list.reduce((s, r) => s + pick(r), 0);
   const by = (key: (r: BookRow) => string | null) => {
@@ -146,7 +155,7 @@ export function summarize(rows: BookRow[], f: BookFilters) {
   };
   const stages = (["done", "owed", "review", "back", "closed"] as const).map((s) => {
     const list = rows.filter((r) => stage(r, f.kind) === s);
-    return { key: s, count: list.length, amount: sum(list, (r) => (s === "done" ? r.settleAmount ?? r.amount : r.amount)) };
+    return { key: s, count: list.length, amount: sum(list, (r) => (s === "done" ? moved(r, f) : r.amount)) };
   });
   const done = rows.filter((r) => stage(r, f.kind) === "done");
   // day by day, in date order
@@ -159,15 +168,34 @@ export function summarize(rows: BookRow[], f: BookFilters) {
   return {
     count: rows.length,
     amount: sum(rows),
-    done: { count: done.length, amount: sum(done, (r) => r.settleAmount ?? r.amount) },
+    done: { count: done.length, amount: sum(done, (r) => moved(r, f)) },
     stages,
     /** income only: counted minus declared, over everything confirmed */
     variance: f.kind === "income" ? sum(done, (r) => (r.settleAmount ?? r.amount) - r.amount) : 0,
-    byDepartment: by((r) => r.department.name),
-    byAccount: by((r) => (r.settledAt ? r.settleAccount?.name ?? "No account recorded" : null)),
+    // Administration's spending counts under the department it was for
+    byDepartment: by((r) => (r.forDepartment ? `${r.forDepartment.name}` : r.department.name)),
+    byAccount: byAccount(rows, f),
     byMethod: by((r) => r.settleMethod),
     days: [...days.entries()].map(([day, list]) => ({ day, rows: list, amount: sum(list), count: list.length })),
   };
 }
 
 export type BookSummary = ReturnType<typeof summarize>;
+
+/** Paid out / received per account, using each account's share of split payments */
+function byAccount(rows: BookRow[], f: BookFilters) {
+  const m = new Map<string, { count: number; amount: number }>();
+  for (const r of rows) {
+    if (!r.settledAt) continue;
+    const parts = r.splits.length
+      ? r.splits.filter((x) => !f.account || x.accountId === f.account).map((x) => [x.account.name, x.amount] as const)
+      : [[r.settleAccount?.name ?? "No account recorded", r.settleAmount ?? r.amount] as const];
+    for (const [k, amt] of parts) {
+      const g = m.get(k) ?? { count: 0, amount: 0 };
+      g.count++;
+      g.amount += amt;
+      m.set(k, g);
+    }
+  }
+  return [...m.entries()].sort((a, b) => b[1].amount - a[1].amount);
+}

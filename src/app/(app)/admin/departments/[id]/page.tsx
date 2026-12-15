@@ -85,6 +85,14 @@ export default async function Department({ params }: { params: Promise<{ id: str
               </SearchSelect>
             </div>
             <div><label className="label">Description</label><textarea name="description" defaultValue={d.description ?? ""} rows={3} className="input" /></div>
+            <label className="flex gap-2.5 text-sm font-medium">
+              <input type="checkbox" name="spendsForOthers" defaultChecked={d.spendsForOthers} className="mt-0.5 h-4 w-4 accent-brand-600" />
+              <span>Spends for other departments<span className="block text-xs font-normal text-muted">Its expenses ask which department the money is for, e.g. Administration</span></span>
+            </label>
+            <label className="flex gap-2.5 text-sm font-medium">
+              <input type="checkbox" name="ownDeposit" defaultChecked={d.ownDeposit} className="mt-0.5 h-4 w-4 accent-brand-600" />
+              <span>Banked separately<span className="block text-xs font-normal text-muted">Its income gets its own deposit instead of going with Auxiliary, e.g. Welfare, Saints Support Fund</span></span>
+            </label>
             <label className="flex items-center gap-2.5 text-sm font-medium"><input type="checkbox" name="isActive" defaultChecked={d.isActive} className="h-4 w-4 accent-brand-600" /> Active</label>
           </ActionForm>
         </section>
