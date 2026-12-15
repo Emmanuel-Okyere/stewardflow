@@ -49,14 +49,16 @@ export default async function Committees() {
                 ))}
                 {c.members.length === 0 && <li className="text-sm text-muted">No members yet</li>}
               </ul>
-              <form action={addCommitteeMember} className="flex flex-wrap gap-2 border-t border-line pt-3">
+              <form action={addCommitteeMember} className="flex flex-wrap items-center gap-2 border-t border-line pt-3">
                 <input type="hidden" name="committeeId" value={c.id} />
-                <SearchSelect name="userId" required defaultValue="" className="input !w-auto flex-1 !py-1.5">
-                  <option value="" disabled>Add member…</option>
-                  {users.filter((u) => !c.members.some((m) => m.userId === u.id)).map((u) => <option key={u.id} value={u.id}>{u.name}</option>)}
-                </SearchSelect>
-                <label className="flex items-center gap-1.5 text-xs"><input type="checkbox" name="isChair" className="accent-brand-600" /> Chair</label>
-                <SubmitButton className="btn-secondary !py-1.5" confirm="Add this person to the committee?"><Plus size={14} /> Add</SubmitButton>
+                <div className="w-full">
+                  <SearchSelect name="userId" required defaultValue="" className="input !py-1.5">
+                    <option value="" disabled>Add member…</option>
+                    {users.filter((u) => !c.members.some((m) => m.userId === u.id)).map((u) => <option key={u.id} value={u.id}>{u.name}</option>)}
+                  </SearchSelect>
+                </div>
+                <label className="flex items-center gap-1.5 text-xs font-semibold text-muted"><input type="checkbox" name="isChair" className="h-4 w-4 accent-brand-600" /> Make chairperson</label>
+                <SubmitButton className="btn-secondary ml-auto !py-1.5" confirm="Add this person to the committee?"><Plus size={14} /> Add</SubmitButton>
               </form>
             </section>
           ))}

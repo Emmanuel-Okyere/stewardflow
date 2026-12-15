@@ -52,10 +52,12 @@ export default async function Department({ params }: { params: Promise<{ id: str
           </ul>
           <form action={addMembership} className="flex flex-wrap gap-2 border-t border-line bg-canvas/60 p-4">
             <input type="hidden" name="departmentId" value={d.id} />
-            <SearchSelect name="userId" required defaultValue="" className="input !w-auto flex-1 !py-2">
-              <option value="" disabled>Add a member…</option>
-              {users.filter((u) => !active.some((m) => m.userId === u.id)).map((u) => <option key={u.id} value={u.id}>{u.name}</option>)}
-            </SearchSelect>
+            <div className="min-w-0 flex-1 basis-56">
+              <SearchSelect name="userId" required defaultValue="" className="input !py-2">
+                <option value="" disabled>Add a member…</option>
+                {users.filter((u) => !active.some((m) => m.userId === u.id)).map((u) => <option key={u.id} value={u.id}>{u.name}</option>)}
+              </SearchSelect>
+            </div>
             <select name="position" className="input !w-auto !py-2">{POSITIONS.map((p) => <option key={p} value={p}>{positionLabel[p]}</option>)}</select>
             <SubmitButton className="btn-secondary !py-2" confirm="Add this person to the department?"><Plus size={15} /> Add</SubmitButton>
           </form>

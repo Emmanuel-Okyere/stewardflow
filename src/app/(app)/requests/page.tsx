@@ -70,7 +70,7 @@ export default async function Requests({ searchParams }: { searchParams: Promise
             <option value="">All types</option>
             {types.map((t) => <option key={t.id} value={t.key}>{t.name}</option>)}
           </SearchSelect>
-          <select name="status" defaultValue={sp.status ?? ""} className="input flex-1 sm:!w-auto">
+          <select name="status" defaultValue={sp.status ?? ""} className="input flex-1 whitespace-nowrap sm:!w-auto sm:min-w-[8.5rem]">
             <option value="">Any status</option>
             {[["PENDING", "In review"], ["APPROVED", "Approved"], ["RETURNED", "Returned"], ["REJECTED", "Declined"], ["DRAFT", "Draft"], ["CANCELLED", "Cancelled"]].map(([v, l]) => (
               <option key={v} value={v}>{l}</option>

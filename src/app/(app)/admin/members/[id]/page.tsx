@@ -104,10 +104,10 @@ export default async function Member({ params, searchParams }: { params: Promise
                   </div>
                   <form action={moveMembership} className="mt-3 flex flex-wrap gap-2">
                     <input type="hidden" name="id" value={m.id} />
-                    <SearchSelect name="toDepartmentId" className="input !w-auto flex-1 !py-2" required defaultValue="">
+                    <div className="min-w-0 flex-1 basis-56"><SearchSelect name="toDepartmentId" className="input !py-2" required defaultValue="">
                       <option value="" disabled>Move to…</option>
                       {depts.filter((d) => d.id !== m.departmentId).map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
-                    </SearchSelect>
+                    </SearchSelect></div>
                     <select name="position" defaultValue={m.position} className="input !w-auto !py-2">
                       {POSITIONS.map((p) => <option key={p} value={p}>{positionLabel[p]}</option>)}
                     </select>
@@ -118,10 +118,10 @@ export default async function Member({ params, searchParams }: { params: Promise
             </ul>
             <form action={addMembership} className="mt-4 flex flex-wrap gap-2 rounded-xl bg-canvas p-3">
               <input type="hidden" name="userId" value={u.id} />
-              <SearchSelect name="departmentId" required className="input !w-auto flex-1 !py-2" defaultValue="">
+              <div className="min-w-0 flex-1 basis-56"><SearchSelect name="departmentId" required className="input !py-2" defaultValue="">
                 <option value="" disabled>Add to department…</option>
                 {depts.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
-              </SearchSelect>
+              </SearchSelect></div>
               <select name="position" className="input !w-auto !py-2">{POSITIONS.map((p) => <option key={p} value={p}>{positionLabel[p]}</option>)}</select>
               <SubmitButton className="btn-secondary !py-2" confirm="Add this member to the department?"><Plus size={15} /> Add</SubmitButton>
             </form>

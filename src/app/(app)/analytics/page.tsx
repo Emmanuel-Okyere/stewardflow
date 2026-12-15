@@ -1,24 +1,15 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
-import { Download, Wallet, TrendingDown, TrendingUp, Banknote, CheckCircle2, Clock, AlertTriangle, Minus, Scale } from "lucide-react";
+import { Download, Wallet, TrendingDown, TrendingUp, Banknote, Scale } from "lucide-react";
 import { requireUser } from "@/lib/auth";
 import { requireOrg } from "@/lib/org";
 import { date, money } from "@/lib/format";
 import { yearAnalytics } from "@/lib/analytics";
 import { PageHeader } from "@/components/ui";
 import { MonthlyChart, BudgetBullets } from "@/components/analytics/Charts";
+import { SubmissionsBoard } from "@/components/analytics/SubmissionsBoard";
 
 export const metadata = { title: "Analytics" };
-
-const CELL: Record<string, { label: string; cls: string; Icon: typeof CheckCircle2 }> = {
-  DONE: { label: "Done", cls: "text-emerald-700", Icon: CheckCircle2 },
-  DONE_LATE: { label: "Done (late)", cls: "text-amber-700", Icon: CheckCircle2 },
-  SUBMITTED: { label: "Submitted", cls: "text-sky-700", Icon: Clock },
-  SUBMITTED_LATE: { label: "Submitted late", cls: "text-amber-700", Icon: Clock },
-  DRAFT: { label: "Draft", cls: "text-muted", Icon: Minus },
-  MISSING: { label: "Not started", cls: "text-muted", Icon: Minus },
-  OVERDUE: { label: "Overdue", cls: "text-rose-700", Icon: AlertTriangle },
-};
 
 function Kpi({ color, Icon, label, value, sub }: { color: string; Icon: typeof Wallet; label: string; value: string; sub: React.ReactNode }) {
   return (
@@ -44,7 +35,7 @@ export default async function Analytics({ searchParams }: { searchParams: Promis
   const activeRows = [...a.rows].filter((r) => r.budget || r.spent || r.income).sort((x, y) => y.spent - x.spent || y.income - x.income);
   const quietRows = a.rows.filter((r) => !r.budget && !r.spent && !r.income);
   const maxSpent = Math.max(1, ...activeRows.map((r) => r.spent));
-  const anyBudget = a.totals.budget > 0; // no budgets yet: leave out the Budget and Used columns
+  const anyBudget = true; // Budget and Used columns always shown
 
   return (
     <>
@@ -116,14 +107,14 @@ export default async function Analytics({ searchParams }: { searchParams: Promis
           <p className="px-5 py-8 text-center text-sm text-muted">No department activity for {year} yet.</p>
         ) : (
           <div className="overflow-x-auto">
-            <table className="w-full min-w-[560px]">
+            <table className="w-full min-w-[680px]">
               <thead className="bg-canvas/70"><tr><th className="th">Department</th>{anyBudget && <th className="th text-right">Budget</th>}<th className="th">Spent</th>{anyBudget && <th className="th text-right">Used</th>}<th className="th text-right">Income</th></tr></thead>
               <tbody className="divide-y divide-line">
                 {activeRows.map((r) => {
                   const pct = r.budget ? Math.round((r.spent / r.budget) * 100) : null;
                   return (
                     <tr key={r.dept.id} className="hover:bg-canvas/50">
-                      <td className="td font-semibold"><span className="mr-2 inline-block h-2.5 w-2.5 rounded-full" style={{ background: r.dept.color }} />{r.dept.name}</td>
+                      <td className="td whitespace-nowrap font-semibold"><span className="mr-2 inline-block h-2.5 w-2.5 rounded-full" style={{ background: r.dept.color }} />{r.dept.name}</td>
                       {anyBudget && <td className="td text-right tabular-nums text-muted">{r.budget ? money(r.budget, cur) : "—"}</td>}
                       <td className="td">
                         <div className="flex items-center gap-2">
@@ -149,42 +140,13 @@ export default async function Analytics({ searchParams }: { searchParams: Promis
         )}
       </section>
 
-      <div className="grid gap-6 xl:grid-cols-[1.4fr_1fr]">
-        <section className="card overflow-hidden">
-          <div className="flex items-center justify-between border-b border-line px-5 py-3.5">
-            <h2 className="font-bold">Plan and report submissions</h2>
-          </div>
-          {a.compliance.length === 0 ? (
-            <p className="px-5 py-8 text-center text-sm text-muted">No planning cycles for {year}.</p>
-          ) : (
-            <div className="overflow-x-auto">
-              <table className="w-full text-sm">
-                <thead className="bg-brand-50/40">
-                  <tr>
-                    <th className="th">Department</th>
-                    {a.compliance.map((c) => <th key={c.id} className="th whitespace-nowrap" title={`Due ${date(c.dueAt)}`}>{c.title.replace(" Budget & Programmes", " Plan")}</th>)}
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-line">
-                  {a.departments.map((d) => (
-                    <tr key={d.id}>
-                      <td className="td whitespace-nowrap font-semibold">{d.name}</td>
-                      {a.compliance.map((c) => {
-                        const st = CELL[c.cells[d.id] ?? "MISSING"]!;
-                        return (
-                          <td key={c.id} className={`td whitespace-nowrap text-xs font-semibold ${st.cls}`}>
-                            <span className="inline-flex items-center gap-1"><st.Icon size={13} /> {st.label}</span>
-                          </td>
-                        );
-                      })}
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          )}
-        </section>
+      <SubmissionsBoard
+        year={year}
+        departments={a.departments.map((d) => ({ id: d.id, name: d.name, color: d.color }))}
+        cycles={a.compliance.map((c) => ({ id: c.id, title: c.title, kind: c.kind, dueAt: c.dueAt.toISOString(), cells: c.cells }))}
+      />
 
+      <div>
         <section id="unpaid" className="card scroll-mt-6 overflow-hidden">
           <div className="border-b border-line px-5 py-3.5">
             <h2 className="font-bold">Approved, payment not recorded</h2>

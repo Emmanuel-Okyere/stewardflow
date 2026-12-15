@@ -139,50 +139,54 @@ export function BudgetBullets({
 }: { rows: { id: string; name: string; color: string; budget: number; spent: number }[]; currency: string; year: number }) {
   const fmt = useMoney(currency);
   const [table, setTable] = useState(false);
-  const shown = rows.filter((r) => r.budget > 0 || r.spent > 0).sort((a, b) => b.spent - a.spent || b.budget - a.budget);
+  const shown = rows.filter((r) => r.budget > 0 || r.spent > 0).sort((a, b) => b.budget - a.budget || b.spent - a.spent);
   const hasBudget = shown.some((r) => r.budget > 0);
   const max = Math.max(1, ...shown.flatMap((r) => [r.budget, r.spent]));
-  const total = shown.reduce((s, r) => s + r.spent, 0) || 1;
+  const tBudget = shown.reduce((s, r) => s + r.budget, 0);
+  const tSpent = shown.reduce((s, r) => s + r.spent, 0);
 
   return (
     <section className="card p-5">
       <div className="mb-4 flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0">
-          <h2 className="font-bold">{hasBudget ? "Budget used by department" : "Spending by department"}</h2>
-          {hasBudget ? (
-            <div className="mt-1.5 flex flex-wrap gap-4 text-xs text-muted">
-              <span className="inline-flex items-center gap-1.5"><span className="h-2.5 w-4 rounded-sm bg-brand-100" /> Approved budget</span>
-              <span className="inline-flex items-center gap-1.5"><span className="h-2.5 w-4 rounded-sm" style={{ background: SPEND }} /> Spent</span>
-            </div>
-          ) : (
-            <p className="mt-1 text-xs text-muted">No approved budgets for {year} yet, so this shows each department&apos;s share of spending.</p>
-          )}
+          <h2 className="font-bold">Budget and expenses, {year}</h2>
+          <div className="mt-1.5 flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted">
+            <span className="inline-flex items-center gap-1.5"><span className="h-2.5 w-4 rounded-sm bg-brand-100 ring-1 ring-inset ring-brand-200" /> Approved budget <b className="tabular-nums text-ink">{fmt(tBudget)}</b></span>
+            <span className="inline-flex items-center gap-1.5"><span className="h-2.5 w-4 rounded-sm" style={{ background: SPEND }} /> Spent <b className="tabular-nums text-ink">{fmt(tSpent)}</b></span>
+          </div>
         </div>
         <ViewToggle table={table} setTable={setTable} />
       </div>
+      {!hasBudget && shown.length > 0 && (
+        <p className="mb-4 rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-800">
+          No budgets approved for {year} yet. Spending is shown against an empty budget until plans are approved in{" "}
+          <a href="/plans" className="font-semibold underline">Budget &amp; Programmes</a>.
+        </p>
+      )}
       {shown.length === 0 ? (
-        <p className="py-12 text-center text-sm text-muted">No spending recorded for {year} yet.</p>
+        <p className="py-12 text-center text-sm text-muted">No budgets or spending recorded for {year} yet.</p>
       ) : table ? (
         <div className="overflow-x-auto">
           <table className="w-full text-sm">
-            <thead><tr className="text-left text-xs text-muted"><th className="py-1.5">Department</th>{hasBudget && <th className="py-1.5 text-right">Budget</th>}<th className="py-1.5 text-right">Spent</th><th className="py-1.5 text-right">{hasBudget ? "Used" : "Share"}</th></tr></thead>
+            <thead><tr className="text-left text-xs text-muted"><th className="py-1.5">Department</th><th className="py-1.5 text-right">Budget</th><th className="py-1.5 text-right">Spent</th><th className="py-1.5 text-right">Left</th><th className="py-1.5 text-right">Used</th></tr></thead>
             <tbody className="divide-y divide-line">
               {shown.map((r) => (
                 <tr key={r.id}>
                   <td className="py-1.5">{r.name}</td>
-                  {hasBudget && <td className="py-1.5 text-right tabular-nums">{r.budget ? fmt(r.budget) : "—"}</td>}
+                  <td className="py-1.5 text-right tabular-nums">{r.budget ? fmt(r.budget) : "—"}</td>
                   <td className="py-1.5 text-right tabular-nums">{fmt(r.spent)}</td>
-                  <td className="py-1.5 text-right tabular-nums">{hasBudget ? (r.budget ? `${Math.round((r.spent / r.budget) * 100)}%` : "—") : `${Math.round((r.spent / total) * 100)}%`}</td>
+                  <td className="py-1.5 text-right tabular-nums">{r.budget ? fmt(r.budget - r.spent) : "—"}</td>
+                  <td className="py-1.5 text-right tabular-nums">{r.budget ? `${Math.round((r.spent / r.budget) * 100)}%` : "—"}</td>
                 </tr>
               ))}
             </tbody>
           </table>
         </div>
       ) : (
-        <ul className="space-y-3">
+        <ul className="space-y-3.5">
           {shown.map((r) => {
             const over = r.budget > 0 && r.spent > r.budget;
-            const pct = hasBudget ? (r.budget ? Math.round((r.spent / r.budget) * 100) : null) : Math.round((r.spent / total) * 100);
+            const pct = r.budget ? Math.round((r.spent / r.budget) * 100) : null;
             return (
               <li key={r.id}>
                 <div className="mb-1 flex items-baseline gap-2 text-sm">
@@ -194,15 +198,13 @@ export function BudgetBullets({
                   </span>
                 </div>
                 <div className="relative h-2.5 overflow-hidden rounded-full bg-canvas">
-                  {hasBudget && <div className="absolute inset-y-0 left-0 rounded-full bg-brand-100" style={{ width: `${(r.budget / max) * 100}%` }} />}
-                  <div className="absolute inset-y-0 left-0 rounded-full" style={{ width: `${(r.spent / max) * 100}%`, background: over ? CRITICAL : SPEND, minWidth: r.spent ? 4 : 0 }} />
+                  <div className="absolute inset-y-0 left-0 rounded-full bg-brand-100" style={{ width: `${(r.budget / max) * 100}%` }} />
+                  <div className="absolute inset-y-0 left-0 rounded-full" style={{ width: `${(Math.min(r.spent, max) / max) * 100}%`, background: over ? CRITICAL : SPEND, minWidth: r.spent ? 4 : 0 }} />
                 </div>
-                {hasBudget && (
-                  <p className="mt-0.5 text-[11px] text-muted">
-                    {r.budget ? <>of {fmt(r.budget)} budget</> : "no approved budget"}
-                    {over && <b className="ml-1.5" style={{ color: CRITICAL }}>▲ over by {fmt(r.spent - r.budget)}</b>}
-                  </p>
-                )}
+                <p className="mt-0.5 text-[11px] text-muted">
+                  {r.budget ? <>of {fmt(r.budget)} budget · {fmt(Math.max(0, r.budget - r.spent))} left</> : "No approved budget"}
+                  {over && <b className="ml-1.5" style={{ color: CRITICAL }}>▲ over by {fmt(r.spent - r.budget)}</b>}
+                </p>
               </li>
             );
           })}
