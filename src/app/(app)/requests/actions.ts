@@ -4,6 +4,8 @@ import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { db } from "@/lib/db";
 import { requireUser } from "@/lib/auth";
+import { settleTitle } from "@/lib/request-titles";
+import { titleKey } from "@/lib/titles";
 import { anyDepartment } from "@/lib/forms";
 import { canViewRequest, creatableTypesWhere } from "@/lib/access";
 import { deleteFile, maxUploadBytes, newKey, putFile } from "@/lib/storage";
@@ -41,16 +43,26 @@ export async function saveRequest(_: unknown, fd: FormData): Promise<{ error?: s
   // A department that spends on behalf of others (e.g. Administration) must say which department an expense is for
   const dept = await db.department.findUnique({ where: { id: departmentId }, select: { spendsForOthers: true, name: true } });
   let forDepartmentId: string | null = null;
+  let districtFor: Date | null = null;
   if (type.category === "EXPENSE" && dept?.spendsForOthers) {
-    forDepartmentId = String(fd.get("forDepartmentId") || "") || null;
+    // a District payment says which month it covers, instead of a department
+    const dm = String(fd.get("districtFor") || "");
+    if (/^\d{4}-\d{2}$/.test(dm)) districtFor = new Date(`${dm}-01T00:00:00.000Z`);
+    forDepartmentId = districtFor ? null : String(fd.get("forDepartmentId") || "") || null;
+  }
+  if (type.category === "EXPENSE" && dept?.spendsForOthers && !districtFor) {
     const target = forDepartmentId
       ? await db.department.findFirst({ where: { AND: [{ id: forDepartmentId }, { id: { not: departmentId } }], isActive: true }, select: { id: true } })
       : null;
     if (!target) return { error: `Choose the department ${dept.name} is spending for` };
   }
 
-  const title = String(fd.get("title") || "").trim();
-  if (!title) return { error: "Give the request a title" };
+  const typed = String(fd.get("title") || "").trim();
+  if (!typed) return { error: "Give the request a title" };
+  // use the usual spelling of a title already in use, or tidy a new one and remember it for next time
+  const before = id ? (await db.request.findUnique({ where: { id }, select: { title: true } }))?.title : null;
+  const title = await settleTitle(type.category, typed, false);
+  const newTitleUse = !before || titleKey(before) !== titleKey(typed);
 
   let items: z.infer<typeof ItemSchema>[] = [];
   let amount = 0;
@@ -94,6 +106,7 @@ export async function saveRequest(_: unknown, fd: FormData): Promise<{ error?: s
     typeId: type.id,
     departmentId,
     forDepartmentId,
+    districtFor,
     title,
     description: String(fd.get("description") || "").trim() || null,
     amount,
@@ -149,6 +162,7 @@ export async function saveRequest(_: unknown, fd: FormData): Promise<{ error?: s
   } catch (e) {
     return { error: msg(e) };
   }
+  if (newTitleUse) await settleTitle(type.category, title, true);
   revalidatePath("/", "layout");
   redirect(`/requests/${requestId}`);
 }

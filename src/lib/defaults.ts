@@ -92,7 +92,7 @@ export async function ensureDefaults() {
   }
   if ((await db.paymentAccount.count()) === 0) {
     await db.paymentAccount.createMany({
-      data: ["Main account", "Auxiliary account", "Welfare account"].map((name, sortOrder) => ({ name, sortOrder })),
+      data: ["Main account", "Auxiliary account", "Welfare account", "SSF account"].map((name, sortOrder) => ({ name, sortOrder })),
     });
   }
   for (const c of DEFAULT_COMMITTEES) {

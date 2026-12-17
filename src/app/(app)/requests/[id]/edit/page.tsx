@@ -6,6 +6,7 @@ import { departmentsFor, typeInfo } from "@/lib/forms";
 import { maxRequestBytes, maxUploadBytes } from "@/lib/storage";
 import { PageHeader } from "@/components/ui";
 import { RequestForm } from "@/components/RequestForm";
+import { titleOptions } from "@/lib/request-titles";
 import { allDepartments, formPeople } from "@/lib/forms";
 
 export const metadata = { title: "Edit request" };
@@ -25,6 +26,7 @@ export default async function EditRequest({ params }: { params: Promise<{ id: st
         departments={await departmentsFor(user, r.type.category)}
         everyDepartment={await allDepartments()}
         people={await formPeople()}
+        titleOptions={await titleOptions(r.type.category)}
         me={user.name}
         currency={org.currency}
         thresholds={{ voucherLimit: org.voucherLimit, sdaThreshold: org.sdaThreshold }}
@@ -37,6 +39,7 @@ export default async function EditRequest({ params }: { params: Promise<{ id: st
           description: r.description,
           departmentId: r.departmentId,
           forDepartmentId: r.forDepartmentId,
+          districtFor: r.districtFor ? r.districtFor.toISOString().slice(0, 7) : null,
           payee: r.payee,
           neededBy: r.neededBy ? r.neededBy.toISOString().slice(0, 10) : null,
           amount: r.amount,

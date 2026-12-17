@@ -4,7 +4,7 @@ import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
 import {
   LayoutDashboard, Inbox, FileStack, PlusCircle, Users, Network, Workflow, ShieldCheck, Mail, Settings, FileSearch, Landmark, TableProperties, HandCoins,
-  LogOut, Menu, X, UserCircle2, CalendarClock, Church, ClipboardList, FileBarChart2, BarChart3, CalendarRange, UsersRound,
+  LogOut, Menu, X, UserCircle2, CalendarClock, Church, ClipboardList, FileBarChart2, BarChart3, CalendarRange, UsersRound, Type,
 } from "lucide-react";
 import { Logo } from "./Logo";
 import { Avatar } from "./ui";
@@ -33,6 +33,7 @@ export function AppShell({ children, user, org, pendingCount, logout }: Props) {
     { href: "/dept-reports", label: "Dept. reports", Icon: FileBarChart2 },
     ...(user.canViewReports ? [{ href: "/analytics", label: "Analytics", Icon: BarChart3 }] : []),
     ...(user.canFinance || user.canAudit ? [{ href: "/offerings", label: "Offerings", Icon: HandCoins }] : []),
+    ...(user.canFinance || user.canAudit ? [{ href: "/accounts", label: "Accounts", Icon: Landmark }] : []),
     ...(user.canViewReports ? [{ href: "/reports", label: "Reports", Icon: TableProperties }] : []),
     ...(user.canAudit ? [{ href: "/audit", label: "Audit", Icon: FileSearch }] : []),
   ];
@@ -46,6 +47,7 @@ export function AppShell({ children, user, org, pendingCount, logout }: Props) {
     { href: "/admin/roles", label: "Roles & offices", Icon: ShieldCheck },
     { href: "/admin/accounts", label: "Payment accounts", Icon: Landmark },
     { href: "/admin/offering-items", label: "Offering items", Icon: HandCoins },
+    { href: "/admin/titles", label: "Request titles", Icon: Type },
     { href: "/admin/outbox", label: "Message outbox", Icon: Mail },
     { href: "/admin/settings", label: "Church settings", Icon: Settings },
   ];

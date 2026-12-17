@@ -1,5 +1,6 @@
 import Link from "next/link";
-import { ArrowRight, Inbox, FileClock, TrendingDown, TrendingUp, Sparkles } from "lucide-react";
+import { ArrowRight, Inbox, FileClock, TrendingDown, TrendingUp, Sparkles, BellRing } from "lucide-react";
+import { districtStatus } from "@/lib/accounts";
 import { requireUser } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { requireOrg } from "@/lib/org";
@@ -7,6 +8,7 @@ import { creatableTypesWhere, visibleRequestsWhere } from "@/lib/access";
 import { myQueueWhere } from "@/lib/queries";
 import { ago, money } from "@/lib/format";
 import { Avatar, Empty, StatusBadge, TypeIcon } from "@/components/ui";
+import { MyDeptBalance } from "@/components/MyDeptBalance";
 
 export const metadata = { title: "Dashboard" };
 
@@ -59,6 +61,9 @@ export default async function Dashboard() {
     .slice(0, 6);
   const maxBar = Math.max(1, ...deptBars.map((d) => d.total));
 
+  // District reminder for the treasury: last month's District money is paid in the first week
+  const district = user.canFinance ? await districtStatus().catch(() => null) : null;
+  const districtOpen = district ? [...district.overdue, ...district.due] : [];
   const hour = new Date().getHours();
   const greet = hour < 12 ? "Good morning" : hour < 17 ? "Good afternoon" : "Good evening";
 
@@ -71,6 +76,18 @@ export default async function Dashboard() {
 
   return (
     <div className="space-y-8">
+      {districtOpen.length > 0 && (
+        <Link href="/accounts" className={`flex items-center gap-3 rounded-2xl p-4 ring-1 transition hover:shadow-md ${district!.overdue.length ? "bg-rose-50 ring-rose-200" : "bg-amber-50 ring-amber-200"}`}>
+          <BellRing size={20} className={district!.overdue.length ? "text-rose-600" : "text-amber-600"} />
+          <div className="flex-1 text-sm">
+            <div className="font-bold text-ink">
+              {district!.overdue.length ? "District payment overdue" : "District payment due this week"}: {money(districtOpen.reduce((a, m) => a + m.balance, 0), org.currency)}
+            </div>
+            <div className="text-muted">For {districtOpen.map((m) => m.label).join(", ")}. {districtOpen.some((m) => m.raised.length) ? "A requisition is in progress." : "Raise the Administration requisition."}</div>
+          </div>
+          <ArrowRight size={18} className="text-muted" />
+        </Link>
+      )}
       <section className="hero-bg relative overflow-hidden rounded-3xl p-6 text-white sm:p-8">
         <div className="absolute -right-10 -top-10 h-48 w-48 rotate-12 rounded-[2.5rem] border border-white/15 bg-white/5" />
         <div className="absolute bottom-[-40px] right-32 h-32 w-32 rounded-full border-8 border-[#2a9d8f]/30" />
@@ -104,6 +121,8 @@ export default async function Dashboard() {
           </Link>
         ))}
       </section>
+
+      <MyDeptBalance departmentIds={[...new Set([...user.departmentIds, ...user.elderDepartmentIds])]} currency={org.currency} canOpen={user.canFinance || user.canAudit} />
 
       <div className="grid gap-6 xl:grid-cols-[1.4fr_1fr]">
         <section className="card overflow-hidden">

@@ -516,3 +516,56 @@ export async function moveOfferingItem(fd: FormData) {
   await db.$transaction(list.map((x, n) => db.offeringItem.update({ where: { id: x.id }, data: { sortOrder: n } })));
   done();
 }
+
+/* ---------------- request titles ---------------- */
+
+/** Add a title, or rename one (optionally renaming past requests too). Renaming onto a title that exists merges the two. */
+export async function saveRequestTitle(_: R, fd: FormData): Promise<R> {
+  await requireAdmin();
+  const { formatTitle, titleKey } = await import("@/lib/titles");
+  const id = s(fd, "id");
+  const category = s(fd, "category");
+  const title = formatTitle(s(fd, "title"));
+  const key = titleKey(title);
+  if (!key) return { error: "Enter a title" };
+  if (!id) {
+    if (!category) return { error: "Choose expense or income" };
+    const exists = await db.requestTitle.findUnique({ where: { category_key: { category, key } } });
+    if (exists) {
+      if (!exists.isActive) { await db.requestTitle.update({ where: { id: exists.id }, data: { isActive: true } }); revalidatePath("/admin/titles"); return { ok: `"${exists.title}" is switched back on` }; }
+      return { error: `"${exists.title}" is already in the list` };
+    }
+    await db.requestTitle.create({ data: { category, key, title } });
+    revalidatePath("/admin/titles");
+    return { ok: `"${title}" added` };
+  }
+  const cur = await db.requestTitle.findUnique({ where: { id } });
+  if (!cur) return { error: "That title no longer exists" };
+  const alsoPast = fd.get("renamePast") === "on";
+  const other = key !== cur.key ? await db.requestTitle.findUnique({ where: { category_key: { category: cur.category, key } } }) : null;
+  let renamed = 0;
+  if (alsoPast && title !== cur.title) {
+    const typeIds = (await db.requestType.findMany({ where: { category: cur.category }, select: { id: true } })).map((t) => t.id);
+    const past = await db.request.findMany({ where: { typeId: { in: typeIds } }, select: { id: true, title: true } });
+    const ids = past.filter((p) => titleKey(p.title) === cur.key).map((p) => p.id);
+    if (ids.length) renamed = (await db.request.updateMany({ where: { id: { in: ids } }, data: { title } })).count;
+  }
+  if (other) {
+    await db.$transaction([
+      db.requestTitle.update({ where: { id: other.id }, data: { title, uses: other.uses + cur.uses, isActive: true, lastUsedAt: [other.lastUsedAt, cur.lastUsedAt].filter(Boolean).sort().pop() ?? null } }),
+      db.requestTitle.delete({ where: { id: cur.id } }),
+    ]);
+  } else {
+    await db.requestTitle.update({ where: { id }, data: { title, key } });
+  }
+  revalidatePath("/admin/titles");
+  return { ok: `${other ? `Merged into "${title}"` : `Saved as "${title}"`}${renamed ? ` · ${renamed} past request${renamed === 1 ? "" : "s"} renamed` : ""}` };
+}
+
+/** Stop or start offering a title (past requests keep it) */
+export async function toggleRequestTitle(fd: FormData) {
+  await requireAdmin();
+  const t = await db.requestTitle.findUnique({ where: { id: s(fd, "id") } });
+  if (t) await db.requestTitle.update({ where: { id: t.id }, data: { isActive: !t.isActive } });
+  revalidatePath("/admin/titles");
+}

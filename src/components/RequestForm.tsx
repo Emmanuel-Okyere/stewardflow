@@ -8,6 +8,7 @@ import { SubmitButton } from "./SubmitButton";
 import { shrinkImage } from "@/lib/shrink-image";
 
 import { SearchSelect } from "@/components/SearchSelect";
+import { TitleInput, type TitleOption } from "@/components/TitleInput";
 type Item = { description: string; quantity: string; unitPrice: string };
 type TypeInfo = {
   id: string; name: string; icon: string; color: string; description: string | null; category: string;
@@ -16,10 +17,11 @@ type TypeInfo = {
 };
 
 export function RequestForm({
-  type, departments, everyDepartment = [], people = [], me = "", currency, initial, existingAttachments = 0, thresholds, maxFileMb = 8, maxTotalMb = 12,
+  type, departments, everyDepartment = [], people = [], me = "", currency, initial, preset, existingAttachments = 0, thresholds, maxFileMb = 8, maxTotalMb = 12, titleOptions,
 }: {
   /** members who can be paid, and the person filling the form (the default) */
   people?: { id: string; name: string; deptIds?: string[] }[];
+  titleOptions?: TitleOption[];
   me?: string;
   maxFileMb?: number;
   maxTotalMb?: number;
@@ -30,17 +32,31 @@ export function RequestForm({
   everyDepartment?: { id: string; name: string }[];
   currency: string;
   existingAttachments?: number;
+  /** pre-filled values for a new request, e.g. a District payment raised from the Accounts page */
+  preset?: { departmentId?: string; title?: string; amount?: number; districtFor?: string; description?: string };
   initial?: {
-    id: string; title: string; description: string | null; departmentId: string; forDepartmentId?: string | null; payee: string | null;
+    id: string; title: string; description: string | null; departmentId: string; forDepartmentId?: string | null; districtFor?: string | null; payee: string | null;
     neededBy: string | null; amount: number; items: Item[]; expenseNature?: string | null;
   };
 }) {
   const [state, action] = useActionState(saveRequest, null);
-  const [items, setItems] = useState<Item[]>(initial?.items.length ? initial.items : [{ description: "", quantity: "1", unitPrice: "" }]);
-  const [amount, setAmount] = useState(String(initial?.amount || ""));
+  const [items, setItems] = useState<Item[]>(
+    initial?.items.length ? initial.items
+      : [{ description: preset?.title ?? "", quantity: "1", unitPrice: preset?.amount ? preset.amount.toFixed(2) : "" }],
+  );
+  const [amount, setAmount] = useState(String(initial?.amount || preset?.amount || ""));
   const [files, setFiles] = useState<{ name: string; size: number; tooBig: boolean }[]>([]);
-  const [deptId, setDeptId] = useState(initial?.departmentId ?? departments[0]?.id ?? "");
+  const [deptId, setDeptId] = useState(initial?.departmentId ?? (preset?.departmentId && departments.some((d) => d.id === preset.departmentId) ? preset.departmentId : departments[0]?.id ?? ""));
   const [forDeptId, setForDeptId] = useState(initial?.forDepartmentId ?? "");
+  const [districtFor, setDistrictFor] = useState(initial?.districtFor ?? preset?.districtFor ?? "");
+  // the last 12 months, newest first, for "This pays District for"
+  const districtMonths = useMemo(() => {
+    const now = new Date();
+    return Array.from({ length: 13 }, (_, i) => {
+      const d = new Date(Date.UTC(now.getFullYear(), now.getMonth() - i, 1));
+      return { v: d.toISOString().slice(0, 7), l: d.toLocaleDateString("en-GB", { month: "long", year: "numeric", timeZone: "UTC" }) };
+    });
+  }, []);
   const [broughtBy, setBroughtBy] = useState(initial?.payee ?? me);
   const [shrinking, setShrinking] = useState(false);
 
@@ -88,7 +104,8 @@ export function RequestForm({
           <div className="grid gap-4 sm:grid-cols-[1fr_220px]">
             <div>
               <label className="label">Title</label>
-              <input name="title" required defaultValue={initial?.title} className="input" placeholder={income ? "e.g. Youth Day harvest proceeds" : "e.g. Sound equipment for youth programme"} />
+              <TitleInput options={titleOptions ?? []} departmentId={deptId} defaultValue={initial?.title ?? preset?.title}
+                placeholder={income ? "Start typing, e.g. Youth Day harvest proceeds" : "Start typing, e.g. Sound equipment for youth programme"} />
             </div>
             <div>
               <label className="label">Department</label>
@@ -98,22 +115,42 @@ export function RequestForm({
             </div>
           </div>
           {spendsFor && (
-            <div className="rounded-xl border border-brand-200 bg-brand-50/50 p-3 sm:flex sm:items-center sm:gap-4">
-              <div className="mb-2 sm:mb-0 sm:w-56">
-                <label className="label !mb-0.5">Spent for</label>
-                <p className="text-xs text-muted">Which department is {spendsFor.name} spending for?</p>
+            <div className="space-y-3 rounded-xl border border-brand-200 bg-brand-50/50 p-3">
+              <div className="sm:flex sm:items-center sm:gap-4">
+                <div className="mb-2 sm:mb-0 sm:w-56">
+                  <label className="label !mb-0.5">District payment?</label>
+                  <p className="text-xs text-muted">Choose the month if this pays District&apos;s share.</p>
+                </div>
+                <div className="flex-1">
+                  <select name="districtFor" value={districtFor} onChange={(e) => setDistrictFor(e.target.value)} className="input">
+                    <option value="">No, it&apos;s spending for a department</option>
+                    {districtMonths.map((m) => <option key={m.v} value={m.v}>Yes, pays District for {m.l}</option>)}
+                  </select>
+                </div>
               </div>
-              <div className="flex-1">
-                <SearchSelect name="forDepartmentId" required value={forDeptId} onChange={setForDeptId} className="input">
-                  <option value="">Choose the department…</option>
-                  {everyDepartment.filter((d) => d.id !== deptId).map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
-                </SearchSelect>
-              </div>
+              {districtFor ? (
+                <p className="rounded-lg bg-white px-3 py-2 text-xs text-brand-800 ring-1 ring-brand-200">
+                  Once approved and the payment is recorded, {districtMonths.find((m) => m.v === districtFor)?.l ?? "that month"} is marked as paid to District on the Accounts page.
+                </p>
+              ) : (
+                <div className="sm:flex sm:items-center sm:gap-4">
+                  <div className="mb-2 sm:mb-0 sm:w-56">
+                    <label className="label !mb-0.5">Spent for</label>
+                    <p className="text-xs text-muted">Which department is {spendsFor.name} spending for?</p>
+                  </div>
+                  <div className="flex-1">
+                    <SearchSelect name="forDepartmentId" required value={forDeptId} onChange={setForDeptId} className="input">
+                      <option value="">Choose the department…</option>
+                      {everyDepartment.filter((d) => d.id !== deptId).map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
+                    </SearchSelect>
+                  </div>
+                </div>
+              )}
             </div>
           )}
           <div>
             <label className="label">{expense ? "Special instruction" : "Details"}</label>
-            <textarea name="description" rows={4} defaultValue={initial?.description ?? ""} className="input" placeholder="What is this for?" />
+            <textarea name="description" rows={4} defaultValue={initial?.description ?? preset?.description ?? ""} className="input" placeholder="What is this for?" />
           </div>
           <div className="grid gap-4 sm:grid-cols-2">
             {income && people.length > 0 ? (

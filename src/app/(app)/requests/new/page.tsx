@@ -9,13 +9,14 @@ import { maxRequestBytes, maxUploadBytes } from "@/lib/storage";
 import { Empty, PageHeader, TypeIcon } from "@/components/ui";
 import { RequestForm } from "@/components/RequestForm";
 import { allDepartments, formPeople } from "@/lib/forms";
+import { titleOptions } from "@/lib/request-titles";
 
 export const metadata = { title: "New request" };
 
-export default async function NewRequest({ searchParams }: { searchParams: Promise<{ type?: string }> }) {
+export default async function NewRequest({ searchParams }: { searchParams: Promise<{ type?: string; district?: string; amount?: string }> }) {
   const user = await requireUser();
   const org = await requireOrg();
-  const { type: key } = await searchParams;
+  const { type: key, district, amount: presetAmount } = await searchParams;
   const types = await db.requestType.findMany({ where: creatableTypesWhere(user), orderBy: { sortOrder: "asc" } });
   const chosen = key ? types.find((t) => t.key === key) : null;
 
@@ -51,8 +52,23 @@ export default async function NewRequest({ searchParams }: { searchParams: Promi
       {departments.length === 0 ? (
         <div className="card"><Empty title="You're not in a department yet">Ask an administrator to add you to one.</Empty></div>
       ) : (
-        <RequestForm type={await typeInfo(chosen.id, org.lineManagerLabel)} departments={departments} everyDepartment={await allDepartments()} people={await formPeople()} me={user.name} currency={org.currency} thresholds={{ voucherLimit: org.voucherLimit, sdaThreshold: org.sdaThreshold }} maxFileMb={maxUploadBytes() / 1024 / 1024} maxTotalMb={maxRequestBytes() / 1024 / 1024} />
+        <RequestForm type={await typeInfo(chosen.id, org.lineManagerLabel)} departments={departments} preset={await districtPreset(departments, district, presetAmount)} everyDepartment={await allDepartments()} people={await formPeople()} titleOptions={await titleOptions(chosen.category)} me={user.name} currency={org.currency} thresholds={{ voucherLimit: org.voucherLimit, sdaThreshold: org.sdaThreshold }} maxFileMb={maxUploadBytes() / 1024 / 1024} maxTotalMb={maxRequestBytes() / 1024 / 1024} />
       )}
     </>
   );
+}
+
+/** "Raise District payment" from the Accounts page: Administration, the month, and what is owed */
+async function districtPreset(departments: { id: string; name: string; spendsForOthers?: boolean }[], month?: string, amount?: string) {
+  if (!month || !/^\d{4}-\d{2}$/.test(month)) return undefined;
+  const admin = departments.find((d) => d.spendsForOthers);
+  const label = new Date(`${month}-01T00:00:00Z`).toLocaleDateString("en-GB", { month: "long", year: "numeric", timeZone: "UTC" });
+  const amt = Number(amount);
+  return {
+    departmentId: admin?.id,
+    districtFor: month,
+    title: `District funds for ${label}`,
+    amount: amt > 0 ? Math.round(amt * 100) / 100 : undefined,
+    description: `District's share of the offerings for ${label}.`,
+  };
 }

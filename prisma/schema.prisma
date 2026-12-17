@@ -130,6 +130,7 @@ model Department {
   offeringItems OfferingItem[] @relation("OfferingDepartment")
   plans         DeptPlan[]
   reports       DeptReport[]
+  accountOpenings AccountDeptOpening[]
 }
 
 /// Time-bound placement of a person in a department. Moving people between years
@@ -256,6 +257,8 @@ model Request {
   /// For a department that spends on behalf of others (e.g. Administration): the department the money is for
   forDepartmentId String?
   forDepartment   Department?       @relation("SpentForDepartment", fields: [forDepartmentId], references: [id])
+  /// Set on an Administration expense that pays District: the first day of the month it covers
+  districtFor     DateTime?
   /// How a payment / receipt was spread across church accounts (one row when it all came from one account)
   splits          PaymentSplit[]
   lineItems       LineItem[]
@@ -608,6 +611,43 @@ model PaymentAccount {
   createdAt DateTime       @default(now())
   requests  Request[]
   splits    PaymentSplit[]
+  years     AccountYear[]
+  entries   AccountEntry[]
+  deptOpenings AccountDeptOpening[]
+  bankChecks   AccountBankCheck[]
+}
+
+/// An account's opening for a year: the balance brought forward. Entered once (the first year);
+/// later years carry forward the previous year's closing balance unless one is entered here.
+model AccountYear {
+  id             String         @id @default(cuid())
+  accountId      String
+  year           Int
+  broughtForward Float
+  /// Brought forward for a fund's other parts, e.g. { "Needy": 2208 } on the SSF account
+  parts          Json?
+  note           String?
+  setById        String?
+  updatedAt      DateTime       @updatedAt
+  account        PaymentAccount @relation(fields: [accountId], references: [id], onDelete: Cascade)
+
+  @@unique([accountId, year])
+}
+
+/// Money in or out of an account that isn't a request or an offering:
+/// INTEREST (interest generated), CHARGE (bank charges), DEPOSIT (e.g. an initial deposit), ADJUSTMENT (+/-)
+model AccountEntry {
+  id          String         @id @default(cuid())
+  accountId   String
+  date        DateTime
+  kind        String
+  amount      Float
+  note        String?
+  createdById String?
+  createdAt   DateTime       @default(now())
+  account     PaymentAccount @relation(fields: [accountId], references: [id], onDelete: Cascade)
+
+  @@index([accountId, date])
 }
 
 /// A report someone built on the Reports page and saved for everyone with report access to reuse
@@ -685,4 +725,47 @@ model OfferingEntry {
 
   @@unique([weekId, itemId])
   @@index([itemId])
+}
+
+/// A department's balance brought forward on an account (Auxiliary keeps a running balance per department).
+/// Entered once for the first year; later years carry each department's closing balance forward.
+model AccountDeptOpening {
+  id           String         @id @default(cuid())
+  accountId    String
+  account      PaymentAccount @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  year         Int
+  departmentId String
+  department   Department     @relation(fields: [departmentId], references: [id], onDelete: Cascade)
+  amount       Float
+  updatedAt    DateTime       @updatedAt
+
+  @@unique([accountId, year, departmentId])
+}
+
+/// The balance on the bank statement on a date, to compare with the balance the app works out.
+model AccountBankCheck {
+  id          String         @id @default(cuid())
+  accountId   String
+  account     PaymentAccount @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  date        DateTime
+  amount      Float
+  note        String?
+  createdById String?
+  createdAt   DateTime       @default(now())
+
+  @@index([accountId, date])
+}
+
+/// Titles offered while typing a request's title, per category (EXPENSE, INCOME…); new ones are added when a request is saved
+model RequestTitle {
+  id         String    @id @default(cuid())
+  category   String
+  title      String
+  key        String
+  uses       Int       @default(0)
+  lastUsedAt DateTime?
+  isActive   Boolean   @default(true)
+  createdAt  DateTime  @default(now())
+
+  @@unique([category, key])
 }

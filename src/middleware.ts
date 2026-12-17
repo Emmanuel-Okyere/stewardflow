@@ -10,7 +10,8 @@ export const config = {
   matcher: ["/((?!_next/static|_next/image|favicon.ico|icon.svg).*)"],
 };
 
-const PUBLIC = ["/login", "/setup", "/onboard", "/api/auth"];
+// /api/cron checks its own secret (CRON_SECRET), sent by Vercel's scheduler
+const PUBLIC = ["/login", "/setup", "/onboard", "/api/auth", "/api/cron"];
 
 export async function middleware(req: NextRequest) {
   const { pathname } = req.nextUrl;

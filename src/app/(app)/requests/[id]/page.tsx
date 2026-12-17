@@ -201,6 +201,7 @@ export default async function RequestPage({ params, searchParams }: { params: Pr
                 )}
                 <div><dt className="label">Department</dt><dd className="font-semibold">{r.department.name}</dd></div>
                 {r.forDepartment && <div><dt className="label">Spent for</dt><dd className="font-semibold">{r.forDepartment.name}</dd></div>}
+                {r.districtFor && <div><dt className="label">District payment for</dt><dd className="font-semibold">{r.districtFor.toLocaleDateString("en-GB", { month: "long", year: "numeric", timeZone: "UTC" })}</dd></div>}
                 <div><dt className="label">Raised by</dt><dd className="font-semibold">{r.requester.name}</dd></div>
                 {r.type.category === "INCOME" ? <div><dt className="label">Brought in by</dt><dd className="font-semibold">{r.payee ?? r.requester.name}</dd></div> : r.type.hasAmount && <div><dt className="label">Pay to</dt><dd className="font-semibold">{r.payee ?? r.requester.name}</dd></div>}
                 <div><dt className="label">{r.type.category === "INCOME" ? "Date received" : "Needed by"}</dt><dd className="font-semibold">{date(r.neededBy)}</dd></div>
