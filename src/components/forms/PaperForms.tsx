@@ -148,8 +148,6 @@ export function ExpenseRequestForm({ r, org }: { r: PrintRequest; org: FormOrg }
       <p className="font-bold">REQUESTER</p>
       <div className="mb-4 grid grid-cols-2 gap-x-8">
         <Row label="Name:">{[r.requester.title, r.requester.name].filter(Boolean).join(" ")}</Row>
-        <Row label="Phone:">{r.requester.phone}</Row>
-        <Row label="Email:">{r.requester.email}</Row>
         <Row label="Pay to:">{r.payee ?? r.requester.name}</Row>
       </div>
 

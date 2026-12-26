@@ -9,7 +9,7 @@ import { PasswordInput } from "@/components/PasswordInput";
 export function LoginForm({ next }: { next: string }) {
   const [state, action] = useActionState(login, null);
   return (
-    <StickyForm action={action} className="space-y-4">
+    <StickyForm action={action} className="no-stars space-y-4">
       <Flash error={state?.error} />
       <input type="hidden" name="next" value={next} />
       <div>

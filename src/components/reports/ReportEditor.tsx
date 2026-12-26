@@ -51,7 +51,7 @@ export function ReportEditor({
                 aria-expanded={isOpen}
               >
                 <span className="grid h-7 w-7 shrink-0 place-items-center rounded-lg bg-brand-50 text-xs font-bold text-brand-700">{sec.number}</span>
-                <span className="flex-1 font-bold">{sec.title}</span>
+                <span className="flex-1 font-bold"><span className={req ? "req" : ""}>{sec.title}</span></span>
                 {sec.auto && <span className="chip bg-sky-50 text-sky-700"><Sparkles size={11} /> Pre-filled</span>}
                 {has ? <CheckCircle2 size={17} className="text-[#2a9d8f]" /> : req ? <span className="chip bg-amber-50 text-amber-700">Required</span> : <span className="text-xs text-muted">Optional</span>}
                 <ChevronDown size={18} className={`text-muted transition ${isOpen ? "rotate-180" : ""}`} />

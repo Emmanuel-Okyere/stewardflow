@@ -90,7 +90,7 @@ export default async function Cycles() {
             <h2 className="mb-4 font-bold">New cycle</h2>
             <ActionForm action={createCycle} confirm="Create this cycle?" submit="Create cycle" className="space-y-3">
               <select name="kind" className="input"><option value="PLAN">Budget & Programmes</option><option value="REPORT">Departmental report</option></select>
-              <input name="title" required className="input" placeholder={`e.g. ${year} Budget & Programmes`} />
+              <label className="block"><span className="label">Title</span><input name="title" required className="input" placeholder={`e.g. ${year} Budget & Programmes`} /></label>
               <div className="grid grid-cols-2 gap-2">
                 <div><label className="label">Period from</label><input name="periodStart" type="date" required defaultValue={`${year}-01-01`} className="input" /></div>
                 <div><label className="label">to</label><input name="periodEnd" type="date" required defaultValue={`${year}-12-31`} className="input" /></div>

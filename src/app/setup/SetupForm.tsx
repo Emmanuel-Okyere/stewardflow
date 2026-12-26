@@ -36,9 +36,9 @@ export function SetupForm() {
       </fieldset>
       <fieldset className="space-y-4 rounded-2xl border border-line bg-white p-4">
         <legend className="px-2 text-xs font-bold uppercase tracking-wider text-brand-600">Administrator</legend>
-        <input name="name" required className="input" placeholder="Full name" />
-        <input name="email" type="email" required className="input" placeholder="Email" />
-        <PasswordInput name="password" autoComplete="new-password" minLength={8} placeholder="Password" />
+        <label className="block"><span className="label">Full name</span><input name="name" required className="input" /></label>
+        <label className="block"><span className="label">Email</span><input name="email" type="email" required className="input" /></label>
+        <div><label className="label">Password</label><PasswordInput name="password" autoComplete="new-password" minLength={8} /></div>
       </fieldset>
       <SubmitButton className="btn-primary w-full !py-3">Create workspace</SubmitButton>
     </StickyForm>

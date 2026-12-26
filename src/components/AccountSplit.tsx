@@ -77,7 +77,7 @@ export function AccountSplit({
   return (
     <div>
       <div className="flex items-center gap-2">
-        <label className="label !mb-1 flex-1">{label}{split ? " · split across accounts" : ""}</label>
+        <label className="label req !mb-1 flex-1">{label}{split ? " · split across accounts" : ""}</label>
         {!split && accounts.length > 1 && (
           <button type="button" onClick={addRow} className="mb-1 inline-flex items-center gap-1 text-xs font-semibold text-brand-600 hover:underline">
             <Split size={13} /> Split across accounts

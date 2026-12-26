@@ -65,9 +65,9 @@ export default async function Profile({ searchParams }: { searchParams: Promise<
           <section className="card p-5">
             <h2 className="mb-4 font-bold">Change password</h2>
             <SimpleForm action={changePassword} submit="Update password">
-              <PasswordInput name="current" placeholder="Current password" />
-              <PasswordInput name="next" autoComplete="new-password" minLength={8} placeholder="New password" />
-              <PasswordInput name="confirmNext" autoComplete="new-password" matches="next" placeholder="Confirm new password" />
+              <div><label className="label">Current password</label><PasswordInput name="current" /></div>
+              <div><label className="label">New password</label><PasswordInput name="next" autoComplete="new-password" minLength={8} /></div>
+              <div><label className="label">Confirm new password</label><PasswordInput name="confirmNext" autoComplete="new-password" matches="next" /></div>
             </SimpleForm>
           </section>
         </div>

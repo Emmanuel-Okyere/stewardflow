@@ -24,7 +24,7 @@ export function OnboardForm({ token, name }: { token: string; name: string }) {
         </div>
       </div>
       <div>
-        <label className="label">Your signature</label>
+        <label className="label req">Your signature</label>
         <SignaturePad defaultName={name} />
       </div>
       <SubmitButton className="btn-primary w-full !py-3">Finish setup</SubmitButton>

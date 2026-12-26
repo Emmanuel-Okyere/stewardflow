@@ -87,6 +87,9 @@ export function RequestForm({
   );
   const fmt = (n: number) => new Intl.NumberFormat("en-GH", { style: "currency", currency }).format(n);
   const update = (i: number, k: keyof Item, v: string) => setItems((xs) => xs.map((x, j) => (j === i ? { ...x, [k]: v } : x)));
+  // A line must be complete once anything is typed in it; blank extra lines are ignored, but there must be one
+  const typedIn = (it: Item) => !!(it.description.trim() || it.unitPrice.trim());
+  const needed = (it: Item, i: number) => typedIn(it) || (i === 0 && !items.some(typedIn));
   const income = type.category === "INCOME";
   // e.g. Administration: its expenses must say which department they're for
   const spendsFor = type.category === "EXPENSE" ? departments.find((d) => d.id === deptId && d.spendsForOthers) : undefined;
@@ -135,7 +138,7 @@ export function RequestForm({
               ) : (
                 <div className="sm:flex sm:items-center sm:gap-4">
                   <div className="mb-2 sm:mb-0 sm:w-56">
-                    <label className="label !mb-0.5">Spent for</label>
+                    <label className="label req !mb-0.5">Spent for</label>
                     <p className="text-xs text-muted">Which department is {spendsFor.name} spending for?</p>
                   </div>
                   <div className="flex-1">
@@ -148,10 +151,12 @@ export function RequestForm({
               )}
             </div>
           )}
-          <div>
-            <label className="label">{expense ? "Special instruction" : "Details"}</label>
-            <textarea name="description" rows={4} defaultValue={initial?.description ?? preset?.description ?? ""} className="input" placeholder="What is this for?" />
-          </div>
+          {!expense && (
+            <div>
+              <label className="label">Details</label>
+              <textarea name="description" rows={4} defaultValue={initial?.description ?? preset?.description ?? ""} className="input" placeholder="What is this for?" />
+            </div>
+          )}
           <div className="grid gap-4 sm:grid-cols-2">
             {income && people.length > 0 ? (
               <div>
@@ -203,17 +208,17 @@ export function RequestForm({
             </div>
             <div className="divide-y divide-line">
               <div className="hidden grid-cols-[1fr_90px_130px_120px_40px] gap-2 px-5 py-2 text-[11px] font-bold uppercase tracking-wider text-muted sm:grid">
-                <span>Description</span><span>Qty</span><span>Unit price</span><span className="text-right">Total</span><span />
+                <span className="req">Description</span><span className="req">Qty</span><span className="req text-right">Unit price</span><span className="text-right">Total</span><span />
               </div>
               {items.map((it, i) => (
-                <div key={i} className="grid grid-cols-[1fr_1fr_40px] gap-2 px-4 py-3 sm:grid-cols-[1fr_90px_130px_120px_40px] sm:px-5">
-                  <input className="input col-span-3 sm:col-span-1" placeholder="Description" value={it.description} onChange={(e) => update(i, "description", e.target.value)} />
-                  <input className="input" inputMode="decimal" placeholder="Qty" value={it.quantity} onChange={(e) => update(i, "quantity", e.target.value)} />
-                  <input className="input text-right tabular-nums" inputMode="decimal" placeholder="Unit price" value={it.unitPrice} onChange={(e) => update(i, "unitPrice", e.target.value.replace(/[^\d.,\s]/g, ""))} onBlur={(e) => update(i, "unitPrice", pretty(e.target.value))} />
+                <div key={i} className="grid grid-cols-[1fr_1fr_40px] items-end gap-2 px-4 py-3 sm:grid-cols-[1fr_90px_130px_120px_40px] sm:px-5">
+                  <label className="col-span-3 sm:col-span-1"><span className="label req sm:hidden">Description</span><input className="input" aria-label="Description" required={needed(it, i)} value={it.description} onChange={(e) => update(i, "description", e.target.value)} /></label>
+                  <label><span className="label req sm:hidden">Qty</span><input className="input" inputMode="decimal" aria-label="Quantity" required={needed(it, i)} value={it.quantity} onChange={(e) => update(i, "quantity", e.target.value)} /></label>
+                  <label><span className="label req sm:hidden">Unit price</span><input className="input text-right tabular-nums" inputMode="decimal" aria-label="Unit price" placeholder="0.00" required={needed(it, i)} value={it.unitPrice} onChange={(e) => update(i, "unitPrice", e.target.value.replace(/[^\d.,\s]/g, ""))} onBlur={(e) => update(i, "unitPrice", pretty(e.target.value))} /></label>
                   <span className="hidden self-center text-right text-sm font-bold tabular-nums sm:block">
                     {fmt(num(it.quantity) * num(it.unitPrice))}
                   </span>
-                  <button type="button" aria-label="Remove line" className="grid place-items-center rounded-lg text-muted hover:bg-rose-50 hover:text-rose-600" onClick={() => setItems((x) => (x.length > 1 ? x.filter((_, j) => j !== i) : x))}>
+                  <button type="button" aria-label="Remove line" className="grid h-[42px] place-items-center rounded-lg text-muted hover:bg-rose-50 hover:text-rose-600" onClick={() => setItems((x) => (x.length > 1 ? x.filter((_, j) => j !== i) : x))}>
                     <Trash2 size={16} />
                   </button>
                 </div>
@@ -227,12 +232,12 @@ export function RequestForm({
         ) : type.hasAmount ? (
           <section className="card p-5">
             <label className="label">Amount ({currency})</label>
-            <input name="amount" inputMode="decimal" className="input text-lg font-bold tabular-nums" value={amount} onChange={(e) => setAmount(e.target.value.replace(/[^\d.,\s]/g, ""))} onBlur={(e) => setAmount(pretty(e.target.value))} />
+            <input name="amount" required inputMode="decimal" className="input text-lg font-bold tabular-nums" value={amount} onChange={(e) => setAmount(e.target.value.replace(/[^\d.,\s]/g, ""))} onBlur={(e) => setAmount(pretty(e.target.value))} />
           </section>
         ) : null}
 
         <section className="card p-5">
-          <label className="label">Supporting documents{type.requireAttachment ? " *" : ""}</label>
+          <label className={`label ${type.requireAttachment ? "req" : ""}`}>Supporting documents</label>
           <label className="flex cursor-pointer flex-col items-center justify-center gap-2 rounded-2xl border-2 border-dashed border-brand-200 bg-brand-50/30 px-4 py-8 text-center hover:bg-brand-50">
             <Paperclip className="text-brand-500" />
             <span className="text-sm font-semibold">Attach receipts, quotes or photos</span>
@@ -256,6 +261,13 @@ export function RequestForm({
           )}
           {existingAttachments > 0 && <p className="mt-2 text-xs text-muted">{existingAttachments === 1 ? "1 file" : `${existingAttachments} files`} already attached</p>}
         </section>
+
+        {expense && (
+          <section className="card p-5">
+            <label className="label" htmlFor="special-instruction">Special instruction (optional)</label>
+            <textarea id="special-instruction" name="description" rows={3} defaultValue={initial?.description ?? preset?.description ?? ""} className="input" placeholder="Anything the approvers or treasurer should know" />
+          </section>
+        )}
       </div>
 
       <aside className="space-y-4 xl:sticky xl:top-6 xl:self-start">
@@ -299,7 +311,7 @@ export function RequestForm({
           <SubmitButton name="intent" value="submit" className="btn-primary w-full !py-3" confirm="Submit this request for approval?">
             <Send size={16} /> {initial ? "Save & resubmit" : "Submit for approval"}
           </SubmitButton>
-          <SubmitButton name="intent" value="draft" className="btn-secondary w-full" confirm="Save this request as a draft?">
+          <SubmitButton name="intent" value="draft" className="btn-secondary w-full" noValidate confirm="Save this request as a draft?">
             <Save size={16} /> Save as draft
           </SubmitButton>
         </div>

@@ -55,10 +55,10 @@ export default async function Departments() {
         <section className="card h-fit p-5">
           <h2 className="mb-4 font-bold">Add department</h2>
           <ActionForm action={saveDepartment} submit="Create department" confirm="Create this department?">
-            <input name="name" required className="input" placeholder="Name, e.g. Youth Ministry" />
+            <label className="block"><span className="label">Name</span><input name="name" required className="input" placeholder="e.g. Youth Ministry" /></label>
             <div className="grid grid-cols-[1fr_64px] gap-2">
-              <input name="code" required className="input uppercase" placeholder="Code, e.g. YTH" maxLength={8} />
-              <input name="color" type="color" defaultValue="#1f4e8c" className="input !p-1" />
+              <label className="block"><span className="label">Code</span><input name="code" required className="input uppercase" placeholder="e.g. YTH" maxLength={8} /></label>
+              <label className="block"><span className="label">Colour</span><input name="color" type="color" defaultValue="#1f4e8c" className="input !h-[42px] !p-1" /></label>
             </div>
             <SearchSelect name="elderInChargeId" className="input">
               <option value="">{org.lineManagerLabel}…</option>

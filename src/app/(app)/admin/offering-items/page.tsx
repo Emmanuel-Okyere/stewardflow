@@ -28,7 +28,7 @@ function Fields({ item, depts }: { item?: Item; depts: Dept[] }) {
     <>
       {item && <input type="hidden" name="id" value={item.id} />}
       <label className="block">
-        <span className={cap}>Name</span>
+        <span className={`${cap} req`}>Name</span>
         <input name="name" defaultValue={item?.name} required className="input !py-2 font-semibold" placeholder="e.g. Camp Meeting offering" />
       </label>
       <label className="block">

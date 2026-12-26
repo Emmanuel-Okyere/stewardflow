@@ -66,13 +66,13 @@ export default async function Committees() {
         <section className="card h-fit p-5">
           <h2 className="mb-4 font-bold">New committee</h2>
           <ActionForm action={saveCommittee} confirm="Create this committee?" submit="Create committee" className="space-y-3">
-            <input name="name" required className="input" placeholder="e.g. Finance Committee" />
+            <label className="block"><span className="label">Name</span><input name="name" required className="input" placeholder="e.g. Finance Committee" /></label>
             <select name="kind" className="input">
               <option value="BUDGET">Reviews budgets</option>
               <option value="PROGRAMME">Reviews programmes</option>
               <option value="GENERAL">General</option>
             </select>
-            <input name="description" className="input" placeholder="Description (optional)" />
+            <label className="block"><span className="label">Description</span><input name="description" className="input" /></label>
           </ActionForm>
         </section>
       </div>

@@ -23,10 +23,10 @@ export default async function NewMember() {
       <ActionForm action={createMember} confirm="Create this member?" submit="Create member" className="card max-w-3xl space-y-5 p-5 sm:p-6">
         <div className="grid gap-4 sm:grid-cols-[140px_1fr]">
           <div><label className="label">Title</label><input name="title" className="input" placeholder="Elder" /></div>
-          <div><label className="label">Full name *</label><input name="name" required className="input" /></div>
+          <div><label className="label">Full name</label><input name="name" required className="input" /></div>
         </div>
         <div className="grid gap-4 sm:grid-cols-2">
-          <div><label className="label">Email *</label><input name="email" type="email" required className="input" /></div>
+          <div><label className="label">Email</label><input name="email" type="email" required className="input" /></div>
           <div><label className="label">Mobile number</label><input name="phone" type="tel" className="input" placeholder="024 412 3456" /></div>
         </div>
         <div className="grid gap-4 sm:grid-cols-2">

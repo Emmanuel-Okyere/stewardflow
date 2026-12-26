@@ -34,8 +34,8 @@ export default async function Roles() {
                 </summary>
                 <ActionForm action={saveRole} submit="Save" className="mt-4 space-y-3 border-t border-line pt-4">
                   <input type="hidden" name="id" value={r.id} />
-                  <input name="name" defaultValue={r.name} className="input" required />
-                  <input name="description" defaultValue={r.description ?? ""} className="input" placeholder="Description" />
+                  <label className="block"><span className="label">Name</span><input name="name" defaultValue={r.name} className="input" required /></label>
+                  <label className="block"><span className="label">Description</span><input name="description" defaultValue={r.description ?? ""} className="input" /></label>
                   <label className="flex items-center gap-2 text-sm"><input type="checkbox" name="oversight" defaultChecked={r.oversight} disabled={r.system} className="accent-brand-600" /> Oversight: can see every request</label>
                   <label className="flex items-center gap-2 text-sm"><input type="checkbox" name="reportsAccess" defaultChecked={r.reportsAccess} disabled={r.system} className="accent-brand-600" /> Analytics: finance &amp; activity reports</label>
                   <label className="flex items-center gap-2 text-sm"><input type="checkbox" name="isAdmin" defaultChecked={r.isAdmin} disabled={r.system} className="accent-brand-600" /> Administrator</label>
@@ -53,8 +53,8 @@ export default async function Roles() {
         <section className="card h-fit p-5">
           <h2 className="mb-4 font-bold">New role</h2>
           <ActionForm action={saveRole} submit="Create role" confirm="Create this role?" className="space-y-3">
-            <input name="name" required className="input" placeholder="e.g. Head Deaconess" />
-            <input name="description" className="input" placeholder="Description" />
+            <label className="block"><span className="label">Name</span><input name="name" required className="input" placeholder="e.g. Head Deaconess" /></label>
+            <label className="block"><span className="label">Description</span><input name="description" className="input" /></label>
             <label className="flex items-center gap-2 text-sm"><input type="checkbox" name="oversight" className="accent-brand-600" /> Can see every request</label>
             <label className="flex items-center gap-2 text-sm"><input type="checkbox" name="reportsAccess" className="accent-brand-600" /> Can open Analytics</label>
             <label className="flex items-center gap-2 text-sm"><input type="checkbox" name="isAdmin" className="accent-brand-600" /> Administrator</label>

@@ -41,6 +41,14 @@ body { background: var(--color-canvas); color: var(--color-ink); }
 @utility btn-ghost { @apply btn text-muted hover:bg-brand-50 hover:text-ink; }
 @utility input { @apply w-full rounded-xl border border-line bg-white px-3.5 py-2.5 text-sm text-ink outline-none transition placeholder:text-muted/60 focus:border-brand-500 focus:ring-4 focus:ring-brand-500/15; }
 @utility label { @apply mb-1.5 block text-xs font-semibold uppercase tracking-wide text-muted; }
+/* Red star on the label of any required field, without having to remember it per form. `req` adds one by hand
+   where the label isn't right next to its field; `no-stars` on a form leaves them out (sign in). */
+@utility req { &::after { content: " *"; color: var(--color-rose-600); } }
+:where(form:not(.no-stars)) .label:not(.req):has(+ :is(input, select, textarea):required)::after,
+:where(form:not(.no-stars)) .label:not(.req):has(+ div :required):not(:has(+ div .label))::after {
+  content: " *";
+  color: var(--color-rose-600);
+}
 @utility chip { @apply inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-semibold; }
 @utility th { @apply px-4 py-3 text-left text-[11px] font-bold uppercase tracking-wider text-muted; }
 @utility td { @apply px-4 py-3.5 text-sm; }

@@ -48,10 +48,10 @@ export default async function Workflows() {
           <h2 className="mb-1 font-bold">New request type</h2>
           <p className="mb-4 text-xs text-muted">e.g. Cash advance, Welfare support</p>
           <ActionForm action={saveRequestType} submit="Create" confirm="Create this request type?">
-            <input name="name" required className="input" placeholder="Name" />
+            <label className="block"><span className="label">Name</span><input name="name" required className="input" /></label>
             <div className="grid grid-cols-2 gap-2">
-              <input name="prefix" required maxLength={5} className="input uppercase" placeholder="Prefix e.g. ADV" />
-              <select name="category" className="input"><option value="EXPENSE">Expense</option><option value="INCOME">Income</option><option value="GENERAL">General</option></select>
+              <label className="block"><span className="label">Prefix</span><input name="prefix" required maxLength={5} className="input uppercase" placeholder="e.g. ADV" /></label>
+              <label className="block"><span className="label">Category</span><select name="category" className="input"><option value="EXPENSE">Expense</option><option value="INCOME">Income</option><option value="GENERAL">General</option></select></label>
             </div>
             <div className="grid grid-cols-[1fr_64px] gap-2">
               <select name="icon" className="input">{Object.keys(TYPE_ICONS).map((k) => <option key={k}>{k}</option>)}</select>

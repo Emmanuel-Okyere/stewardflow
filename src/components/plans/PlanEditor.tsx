@@ -65,12 +65,12 @@ export function PlanEditor({
             {progs.map((p, i) => (
               <li key={p.key} className="space-y-3 p-4 sm:p-5">
                 <div className="flex items-start gap-3">
-                  <span className="mt-2.5 grid h-6 w-6 shrink-0 place-items-center rounded-full bg-brand-50 text-xs font-bold text-brand-700">{i + 1}</span>
+                  <span className="mt-7 grid h-6 w-6 shrink-0 place-items-center rounded-full bg-brand-50 text-xs font-bold text-brand-700">{i + 1}</span>
                   <div className="grid flex-1 gap-3 sm:grid-cols-[1fr_170px]">
-                    <input className="input font-semibold" placeholder="Programme, e.g. Youth Week of Prayer" value={p.title} onChange={(e) => setProg(p.key, "title", e.target.value)} />
-                    <input className="input" type="date" min={periodStart} max={periodEnd} value={p.plannedDate} onChange={(e) => setProg(p.key, "plannedDate", e.target.value)} aria-label="Planned date" />
+                    <label><span className="label">Programme</span><input className="input font-semibold" required placeholder="e.g. Youth Week of Prayer" value={p.title} onChange={(e) => setProg(p.key, "title", e.target.value)} /></label>
+                    <label><span className="label">Date</span><input className="input" type="date" required min={periodStart} max={periodEnd} value={p.plannedDate} onChange={(e) => setProg(p.key, "plannedDate", e.target.value)} /></label>
                   </div>
-                  <button type="button" onClick={() => removeProg(p.key)} className="mt-1.5 rounded-lg p-2 text-muted hover:bg-rose-50 hover:text-rose-600" aria-label="Remove programme"><Trash2 size={16} /></button>
+                  <button type="button" onClick={() => removeProg(p.key)} className="mt-6 rounded-lg p-2 text-muted hover:bg-rose-50 hover:text-rose-600" aria-label="Remove programme"><Trash2 size={16} /></button>
                 </div>
                 <div className="grid gap-3 pl-9 sm:grid-cols-2">
                   <input className="input sm:col-span-2" placeholder="Objective (optional)" value={p.objective} onChange={(e) => setProg(p.key, "objective", e.target.value)} />
@@ -94,9 +94,9 @@ export function PlanEditor({
           {lines.length === 0 && <p className="px-5 py-8 text-center text-sm text-muted">No budget lines yet.</p>}
           <ul className="divide-y divide-line">
             {lines.map((l) => (
-              <li key={l.key} className="grid grid-cols-[1fr_40px] gap-2 p-4 sm:grid-cols-[1fr_180px_150px_130px_40px] sm:px-5">
-                <input className="input" placeholder="What is it for?" value={l.description} onChange={(e) => setLine(l.key, "description", e.target.value)} />
-                <button type="button" onClick={() => setLines((x) => x.filter((y) => y.key !== l.key))} className="grid place-items-center rounded-lg text-muted hover:bg-rose-50 hover:text-rose-600 sm:order-last" aria-label="Remove line"><Trash2 size={16} /></button>
+              <li key={l.key} className="grid items-end grid-cols-[1fr_40px] gap-2 p-4 sm:grid-cols-[1fr_180px_150px_130px_40px] sm:px-5">
+                <label><span className="label">What is it for?</span><input className="input" required value={l.description} onChange={(e) => setLine(l.key, "description", e.target.value)} /></label>
+                <button type="button" onClick={() => setLines((x) => x.filter((y) => y.key !== l.key))} className="grid h-[42px] place-items-center rounded-lg text-muted hover:bg-rose-50 hover:text-rose-600 sm:order-last" aria-label="Remove line"><Trash2 size={16} /></button>
                 <select className="input col-span-2 sm:col-span-1" value={l.programmeKey} onChange={(e) => setLine(l.key, "programmeKey", e.target.value)}>
                   <option value="">General (no programme)</option>
                   {progs.map((p, i) => <option key={p.key} value={p.key}>{p.title || `Programme ${i + 1}`}</option>)}
@@ -104,7 +104,7 @@ export function PlanEditor({
                 <select className="input" value={l.category} onChange={(e) => setLine(l.key, "category", e.target.value)}>
                   {CATEGORIES.map(([v, t]) => <option key={v} value={v}>{t}</option>)}
                 </select>
-                <input className="input text-right font-semibold" inputMode="decimal" placeholder="Amount" value={l.requested} onChange={(e) => setLine(l.key, "requested", e.target.value)} />
+                <label><span className="label">Amount</span><input className="input text-right font-semibold" required inputMode="decimal" placeholder="0.00" value={l.requested} onChange={(e) => setLine(l.key, "requested", e.target.value)} /></label>
               </li>
             ))}
           </ul>
@@ -124,7 +124,7 @@ export function PlanEditor({
         </div>
         {state?.error && <p className="rounded-xl bg-rose-50 px-3 py-2 text-sm font-medium text-rose-700 ring-1 ring-rose-200">{state.error}</p>}
         <SubmitButton name="intent" value="submit" className="btn-primary w-full !py-3" confirm="Send this plan to the Finance and Programmes Committees?"><Send size={16} /> Submit to the committees</SubmitButton>
-        <SubmitButton name="intent" value="draft" className="btn-secondary w-full" confirm="Save this plan as a draft?"><Save size={16} /> Save draft</SubmitButton>
+        <SubmitButton name="intent" value="draft" className="btn-secondary w-full" noValidate confirm="Save this plan as a draft?"><Save size={16} /> Save draft</SubmitButton>
       </aside>
     </StickyForm>
   );
