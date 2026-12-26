@@ -5,7 +5,7 @@ import { appUrl, button, esc } from "./mail";
 import { queueNotices, type Notice } from "./notify";
 import { money } from "./format";
 import { getOrg } from "./org";
-import { DOC_INFO, documentSet, PAYMENT_METHODS, RECEIPT_METHODS, slotOf, type Thresholds } from "./documents";
+import { awaitingAck, DOC_INFO, documentSet, PAYMENT_METHODS, RECEIPT_METHODS, slotOf, type Thresholds } from "./documents";
 
 type Tx = Prisma.TransactionClient;
 /** Room to wait for the single SQLite writer (background notifications) before giving up */
@@ -135,6 +135,7 @@ export async function submitRequest(requestId: string, userId: string) {
         splits: { deleteMany: {} },
         settledById: null,
         settledAt: null,
+        ackDueAt: null, ackAt: null, ackById: null, ackName: null, ackPhone: null, ackSignatureKey: null,
       },
     });
     await tx.activity.create({
@@ -226,10 +227,10 @@ ${req.type.hasAmount ? `<tr><td style="padding:4px 12px 4px 0;color:#6b7280">Amo
   const org = await tx.organization.findUnique({ where: { id: "org" } });
   const issued = req.type.category === "EXPENSE"
     ? await issueDocNumbers(tx, req.amount, { voucherLimit: org?.voucherLimit ?? 100, sdaThreshold: org?.sdaThreshold ?? 5000 })
-    : { docKind: null, docNo: null, certNo: null, summary: "" };
+    : { docKind: null, docNo: null, summary: "" };
   await tx.request.update({
     where: { id: requestId },
-    data: { status: "APPROVED", currentStep: null, completedAt: new Date(), docKind: issued.docKind, docNo: issued.docNo, certNo: issued.certNo },
+    data: { status: "APPROVED", currentStep: null, completedAt: new Date(), docKind: issued.docKind, docNo: issued.docNo },
   });
   await tx.activity.create({
     data: {
@@ -256,6 +257,9 @@ ${req.type.hasAmount ? `<tr><td style="padding:4px 12px 4px 0;color:#6b7280">Amo
 <p style="margin-top:24px">${button(appUrl(`/requests/${req.id}`), "View request")}</p>`,
   });
 
+  // Already paid on the way through: the department now confirms who received the money
+  if (req.type.category === "EXPENSE" && req.settledAt) await askForAck(tx, requestId, mails);
+
   // Keep the Elder in Charge informed (e.g. income they don't approve)
   if (req.type.notifyElderOnComplete) {
     const elderId = (req.requester.reportsToId && req.requester.reportsToId !== req.requesterId ? req.requester.reportsToId : null)
@@ -278,20 +282,18 @@ ${diff ? `<p style="color:#b45309">The amount declared was ${money(req.amount, r
   }
 }
 
-/** Numbers the forms an approved expense needs: PV-/SDA- voucher no. and HC- certificate no. */
+/** Numbers the voucher an approved expense needs (PV-/SDA-). The HC- certificate is numbered when receipt is confirmed. */
 export async function issueDocNumbers(tx: Tx, amount: number, t: Thresholds) {
   const kinds = documentSet(amount, t);
   let docNo: string | null = null;
-  let certNo: string | null = null;
   const parts: string[] = [];
   for (const k of kinds) {
-    if (k === "REQ") continue;
+    if (k === "REQ" || k === "HONOUR") continue;
     const no = await nextRefNo(tx, DOC_INFO[k].prefix);
-    if (k === "HONOUR") certNo = no;
-    else docNo = no;
+    docNo = no;
     parts.push(`${DOC_INFO[k].title} ${no}`);
   }
-  return { docKind: kinds.join(","), docNo, certNo, summary: parts.join(" and ") };
+  return { docKind: kinds.join(","), docNo, summary: parts.join(" and ") };
 }
 
 /* ------------------------------------------------------------------ */
@@ -479,8 +481,100 @@ ${decision === "RETURN" ? "<p>You can make the changes and resubmit it.</p>" : "
   flush(mails);
 }
 
+/* ------------------------------------------------------------------ */
+/* Confirming who received the money                                   */
+/* ------------------------------------------------------------------ */
+
+/**
+ * Who can confirm receipt: members of the requesting department or of the department the money is for,
+ * but not the treasurer who paid it out. If that leaves nobody, the requester confirms.
+ */
+async function ackPeople(tx: Tx, r: { departmentId: string; forDepartmentId: string | null; requesterId: string; settledById: string | null }) {
+  const departments = [r.departmentId, ...(r.forDepartmentId ? [r.forDepartmentId] : [])];
+  const members = await tx.membership.findMany({
+    where: { isActive: true, departmentId: { in: departments }, user: { isActive: true }, ...(r.settledById ? { userId: { not: r.settledById } } : {}) },
+    select: { userId: true, position: true },
+  });
+  if (!members.length) return { ids: [r.requesterId], heads: [r.requesterId] };
+  return {
+    ids: [...new Set(members.map((m) => m.userId))],
+    heads: [...new Set(members.filter((m) => m.position === "HEAD").map((m) => m.userId))],
+  };
+}
+
+export async function canAcknowledge(requestId: string, userId: string) {
+  const r = await db.request.findUnique({ where: { id: requestId } });
+  if (!r || r.status !== "APPROVED" || !awaitingAck(r)) return false;
+  return (await ackPeople(db, r)).ids.includes(userId);
+}
+
+/** Opens the "money received" step and tells the requester, or the department's head when the requester can't confirm */
+async function askForAck(tx: Tx, requestId: string, mails: Mail[]) {
+  const r = await tx.request.update({ where: { id: requestId }, data: { ackDueAt: new Date() }, include: { department: true } });
+  const { ids, heads } = await ackPeople(tx, r);
+  const to = ids.includes(r.requesterId) ? [r.requesterId] : heads.length ? heads : ids;
+  const link = appUrl(`/requests/${r.id}#receive`);
+  const amount = money(r.settleAmount ?? r.amount, r.currency);
+  for (const userId of to) {
+    mails.push({
+      userId,
+      kind: "receipt_needed",
+      requestId: r.id,
+      sms: `${amount} for ${r.refNo} "${short(r.title)}" has been paid out. Whoever received it should confirm: ${link}`,
+      subject: `Confirm money received: ${r.refNo} – ${r.title}`,
+      html: `<p>The treasury has paid out <b>${amount}</b> for <b>${esc(r.refNo)} – ${esc(r.title)}</b> (${esc(r.department.name)}).</p>
+<p>The person in the department who received the money should open the request and confirm it.</p>
+<p style="margin-top:24px">${button(link, "Confirm money received")}</p>`,
+    });
+  }
+}
+
+/** Someone in the department signs that they received the money; this issues the Honour Certificate */
+export async function acknowledgeReceipt(requestId: string, userId: string) {
+  const mails: Mail[] = [];
+  await db.$transaction(async (tx) => {
+    const r = await tx.request.findUniqueOrThrow({ where: { id: requestId } });
+    if (r.ackAt) throw new Error(`${r.ackName ?? "Someone"} has already confirmed receiving this money`);
+    if (r.status !== "APPROVED" || !awaitingAck(r)) throw new Error("There is no payment to confirm on this request yet");
+    if (!(await ackPeople(tx, r)).ids.includes(userId)) throw new Error("Only a member of the department can confirm receiving this money");
+    const actor = await tx.user.findUniqueOrThrow({ where: { id: userId } });
+    if (!actor.signatureKey) throw new Error("Add your signature in My profile first");
+
+    // claim it first, so two people confirming at once can't both be recorded
+    const claimed = await tx.request.updateMany({
+      where: { id: requestId, ackAt: null },
+      data: { ackAt: new Date(), ackById: userId, ackName: actor.name, ackPhone: actor.phone, ackSignatureKey: actor.signatureKey, settleParty: actor.name },
+    });
+    if (!claimed.count) throw new Error("Someone has already confirmed receiving this money");
+
+    let certNo = r.certNo;
+    if (r.docKind?.split(",").includes("HONOUR") && !certNo) {
+      certNo = await nextRefNo(tx, DOC_INFO.HONOUR.prefix);
+      await tx.request.update({ where: { id: requestId }, data: { certNo } });
+    }
+    const amount = money(r.settleAmount ?? r.amount, r.currency);
+    await tx.activity.create({
+      data: { requestId, userId, action: "ACKNOWLEDGED", note: `${amount}${certNo ? ` · ${DOC_INFO.HONOUR.title} ${certNo} issued` : ""}` },
+    });
+    for (const id of new Set([r.requesterId, r.settledById])) {
+      if (!id || id === userId) continue;
+      mails.push({
+        userId: id,
+        kind: "receipt_confirmed",
+        requestId,
+        sms: `${actor.name} confirmed receiving ${amount} for ${r.refNo} "${short(r.title)}". ${appUrl(`/requests/${requestId}`)}`,
+        subject: `Money received: ${r.refNo} – ${r.title}`,
+        html: `<p><b>${esc(actor.name)}</b> confirmed receiving <b>${amount}</b> for <b>${esc(r.refNo)} – ${esc(r.title)}</b>.</p>
+<p style="margin-top:24px">${button(appUrl(`/requests/${requestId}`), "Open request")}</p>`,
+      });
+    }
+  }, TX);
+  flush(mails);
+}
+
 /** Treasurer records payment on an approved expense that didn't need the payment step (e.g. under the SDA threshold) */
 export async function recordPayment(requestId: string, userId: string, settlement: Settlement) {
+  const mails: Mail[] = [];
   await db.$transaction(async (tx) => {
     const req = await tx.request.findUniqueOrThrow({ where: { id: requestId }, include: { type: true } });
     if (req.status !== "APPROVED" || req.type.category !== "EXPENSE") throw new Error("Only approved expenses can be paid");
@@ -492,7 +586,9 @@ export async function recordPayment(requestId: string, userId: string, settlemen
     await tx.activity.create({
       data: { requestId, userId, action: "EDITED", note: `Payment recorded: ${data.settleMethod}${data.settleRef ? ` ${data.settleRef}` : ""}${accountName ? ` from ${accountName}` : ""}` },
     });
+    await askForAck(tx, requestId, mails);
   }, TX);
+  flush(mails);
 }
 
 /**
@@ -509,6 +605,8 @@ export async function editPayment(requestId: string, userId: string, settlement:
     if (!req.settledAt) throw new Error("No payment has been recorded yet");
     const category = req.type.category;
     const data = settlementData(category, settlement, req.amount, userId);
+    // who received an expense comes from the department's confirmation, not from the treasury
+    if (category !== "INCOME") data.settleParty = req.settleParty;
     const keep = [...new Set([...req.splits.map((x) => x.accountId), ...(req.settleAccountId ? [req.settleAccountId] : [])])];
     const { settleAccountId, accountName, splits } = await settlementAccount(tx, category, settlement, data.settleAmount, req.currency, keep);
     const wasAccounts = req.splits.length

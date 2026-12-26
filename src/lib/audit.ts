@@ -264,7 +264,7 @@ export async function auditChecks(rows: AuditRequest[], f: AuditFilters, t: Thre
   // forms that should exist on approved expenses but don't
   add(
     { key: "no-number", title: "Approved expenses without a voucher number", why: "Approved before numbering was switched on, or numbering failed.", level: "info" },
-    rows.filter((r) => r.type.category === "EXPENSE" && r.status === "APPROVED" && requestDocs(r, t).some((k) => k !== "REQ") && !r.docNo && !r.certNo)
+    rows.filter((r) => r.type.category === "EXPENSE" && r.status === "APPROVED" && requestDocs(r, t).some((k) => k === "VOUCHER" || k === "SDA") && !r.docNo)
       .map((r) => ({ id: r.id, ref: r.refNo, note: money(r.amount) })),
   );
 

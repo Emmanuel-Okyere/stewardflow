@@ -36,6 +36,8 @@ model Organization {
   voucherLimit     Float    @default(100)
   /// Expenses at or above this use the SDA voucher and need the treasurer's payment step
   sdaThreshold     Float    @default(5000)
+  /// Payments at or above this ask for receipts (never required)
+  receiptPrompt    Float    @default(3000)
   createdAt        DateTime @default(now())
   updatedAt        DateTime @updatedAt
 }
@@ -248,6 +250,15 @@ model Request {
   settledAt             DateTime?
   /// Church account the money was paid from (expense) or received into (income)
   settleAccountId       String?
+  /// Expense: set when the payment is recorded; the department then confirms who received the money.
+  /// Empty on payments recorded before this step existed (they need no confirmation).
+  ackDueAt              DateTime?
+  ackAt                 DateTime?
+  ackById               String?
+  /// Name, phone and signature of the person who received the money, as they were on the day
+  ackName               String?
+  ackPhone              String?
+  ackSignatureKey       String?
   createdAt             DateTime  @default(now())
   updatedAt             DateTime  @updatedAt
 
@@ -273,6 +284,7 @@ model Request {
   @@index([requesterId])
   @@index([settleAccountId])
   @@index([forDepartmentId])
+  @@index([ackDueAt, ackAt])
 }
 
 model LineItem {
@@ -340,6 +352,8 @@ model Attachment {
   contentType  String
   size         Int
   blobKey      String
+  /// SUPPORT (sent with the request) | RECEIPT (proof of what was bought, added at or after payment)
+  kind         String   @default("SUPPORT")
   createdAt    DateTime @default(now())
   request      Request  @relation(fields: [requestId], references: [id], onDelete: Cascade)
   uploadedBy   User     @relation(fields: [uploadedById], references: [id])

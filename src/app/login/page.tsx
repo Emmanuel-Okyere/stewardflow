@@ -3,6 +3,7 @@ import { db } from "@/lib/db";
 import { getCurrentUser, safeNext } from "@/lib/auth";
 import { AuthFrame } from "./AuthFrame";
 import { LoginForm } from "./LoginForm";
+import { InstallButton } from "@/components/InstallApp";
 
 export const metadata = { title: "Sign in" };
 
@@ -18,6 +19,7 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
         {next?.startsWith("/requests/") ? "Sign in to view the request." : "Sign in to continue."}
       </p>
       <LoginForm next={next ?? ""} />
+      <InstallButton className="btn-ghost mx-auto mt-4" />
     </AuthFrame>
   );
 }

@@ -1,11 +1,14 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { Printer, Pencil, Send, Ban, Paperclip, FileText, Trash2, MessageSquare, RefreshCw, Lock, CheckCircle2 } from "lucide-react";
+import { Printer, Pencil, Send, Ban, Paperclip, FileText, Trash2, MessageSquare, RefreshCw, Lock, CheckCircle2, HandCoins } from "lucide-react";
 import { requireUser } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { canViewRequest } from "@/lib/access";
-import { recordView } from "@/lib/workflow";
-import { fileUrl } from "@/lib/storage";
+import { canAcknowledge, recordView } from "@/lib/workflow";
+import { fileUrl, maxRequestBytes, maxUploadBytes } from "@/lib/storage";
+import { awaitingAck, certificateReady, requestDocs } from "@/lib/documents";
+import { AcknowledgePanel } from "@/components/AcknowledgePanel";
+import { ReceiptsCard } from "@/components/ReceiptsCard";
 import { ago, date, money } from "@/lib/format";
 import { Avatar, PageHeader, StatusBadge, TypeIcon } from "@/components/ui";
 import { FlowTracker } from "@/components/FlowTracker";
@@ -21,12 +24,13 @@ const VERB: Record<string, string> = {
   CREATED: "created the request", SUBMITTED: "submitted for approval", VIEWED: "viewed the request", APPROVED: "approved",
   REJECTED: "declined", RETURNED: "returned for changes", SKIPPED: "step skipped", COMMENT: "commented", CANCELLED: "cancelled the request",
   COMPLETED: "request fully approved", EDITED: "updated the request", PAYMENT_EDITED: "changed the payment details",
+  ACKNOWLEDGED: "confirmed receiving the money", RECEIPTS: "added receipts", RECEIPT_REMOVED: "removed a receipt",
 };
 
-export default async function RequestPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ done?: string }> }) {
+export default async function RequestPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ done?: string; receipts?: string }> }) {
   const user = await requireUser();
   const { id } = await params;
-  const { done } = await searchParams;
+  const { done, receipts: receiptUpload } = await searchParams;
   if (!(await canViewRequest(user, id))) notFound();
 
   // Viewing is recorded before anything else – approvers must have viewed before they can act
@@ -39,7 +43,7 @@ export default async function RequestPage({ params, searchParams }: { params: Pr
       department: true,
       requester: true,
       lineItems: { orderBy: { sortOrder: "asc" } },
-      attachments: { orderBy: { createdAt: "asc" } },
+      attachments: { orderBy: { createdAt: "asc" }, include: { uploadedBy: { select: { name: true } } } },
       approvals: { orderBy: { order: "asc" }, include: { actedBy: true, candidates: { include: { user: true } } } },
       activities: { where: { action: { not: "ESCALATED" } }, orderBy: { createdAt: "asc" }, include: { user: true } },
       views: { include: { user: true }, orderBy: { firstViewedAt: "asc" } },
@@ -88,10 +92,38 @@ export default async function RequestPage({ params, searchParams }: { params: Pr
 
   // confirmation after the current user approved / returned / declined
   const nextStep = r.approvals.find((a) => a.status === "PENDING");
+  const thresholds = { voucherLimit: org.voucherLimit, sdaThreshold: org.sdaThreshold };
+  const expense = r.type.category === "EXPENSE";
+  const waitingAck = awaitingAck(r);
+  const iReceive = waitingAck && (await canAcknowledge(r.id, user.id));
+  const ackDepartments = [r.department.name, r.forDepartment?.name].filter((n, i, all) => n && all.indexOf(n) === i).join(" or ");
+  const limits = { maxFileMb: maxUploadBytes() / 1024 / 1024, maxTotalMb: maxRequestBytes() / 1024 / 1024 };
+  const askReceipts = { ask: r.amount >= org.receiptPrompt, limits };
+  const myDepartments = [...user.departmentIds, ...user.elderDepartmentIds];
+  const canAddReceipts = isTreasury || mine || myDepartments.includes(r.departmentId) || (!!r.forDepartmentId && myDepartments.includes(r.forDepartmentId));
+  const documents = r.attachments.filter((a) => a.kind !== "RECEIPT");
+  const receipts = r.attachments.filter((a) => a.kind === "RECEIPT");
+  // after the approvals an expense is paid, then the department confirms who received the money
+  const closing = expense && !["REJECTED", "CANCELLED"].includes(r.status) && !(r.settledAt && !r.ackDueAt && r.status === "APPROVED")
+    ? [
+        ...(r.approvals.some((a) => a.capturesSettlement) ? [] : [{
+          id: "pay", name: "Payment", actionLabel: "", candidates: ["the treasury"], actedBy: settledBy, actedAt: r.settledAt,
+          status: r.settledAt ? "APPROVED" : r.status === "APPROVED" ? "PENDING" : "WAITING",
+        }]),
+        { id: "ack", name: "Money received", actionLabel: "", candidates: [ackDepartments], actedBy: r.ackName, actedAt: r.ackAt, status: r.ackAt ? "APPROVED" : waitingAck ? "PENDING" : "WAITING" },
+      ]
+    : [];
+
+  const doneForm =
+    done === "submitted" && expense && requestDocs(r, thresholds).includes("REQ") ? { href: `/print/${r.id}?doc=REQ`, label: "Open requisition form" }
+    : done === "received" ? (certificateReady(r) ? { href: `/print/${r.id}?doc=HONOUR`, label: "Open honour certificate" } : r.docKind?.includes("SDA") ? { href: `/print/${r.id}?doc=SDA`, label: "Open SDA voucher" } : null)
+    : null;
   const doneText =
-    done === "approve"
+    done === "submitted" && r.status === "PENDING" ? `Submitted.${nextStep ? ` It's now waiting on ${nextStep.candidates.map((c) => c.user.name).join(", ") || nextStep.name}.` : ""}`
+      : done === "received" && r.ackAt ? `${money(r.settleAmount ?? r.amount, r.currency)} confirmed as received by ${r.ackName}.`
+      : done === "approve"
       ? r.status === "APPROVED"
-        ? r.type.category === "INCOME" ? "Approved. This record is complete." : "Approved. The request is now fully approved."
+        ? waitingAck ? `Payment recorded. ${ackDepartments} will confirm who received the money.` : r.type.category === "INCOME" ? "Approved. This record is complete." : "Approved. The request is now fully approved."
         : nextStep
           ? `Approved. It's now waiting on ${nextStep.candidates.map((c) => c.user.name).join(", ") || "the next approver"} for ${nextStep.name}.`
           : "Approved."
@@ -104,8 +136,16 @@ export default async function RequestPage({ params, searchParams }: { params: Pr
       {doneText && (
         <div role="status" className="mb-4 flex items-start gap-3 rounded-2xl bg-emerald-50 p-4 text-sm font-semibold text-emerald-900 ring-1 ring-emerald-200">
           <CheckCircle2 size={18} className="mt-0.5 shrink-0 text-emerald-600" />
-          <span className="flex-1">{doneText}</span>
+          <span className="flex-1">
+            {doneText}
+            {doneForm && <> <Link href={doneForm.href} target="_blank" className="whitespace-nowrap font-bold underline">{doneForm.label}</Link></>}
+          </span>
           <Link href={`/requests/${r.id}`} className="text-xs font-semibold text-emerald-700 hover:underline" aria-label="Dismiss">Dismiss</Link>
+        </div>
+      )}
+      {receiptUpload === "failed" && (
+        <div role="alert" className="mb-4 rounded-2xl bg-amber-50 p-4 text-sm font-semibold text-amber-900 ring-1 ring-amber-200">
+          The payment is saved, but the receipts didn't upload. <a href="#receipts" className="underline">Add them again</a>
         </div>
       )}
       <PageHeader
@@ -146,6 +186,13 @@ export default async function RequestPage({ params, searchParams }: { params: Pr
         </a>
       )}
 
+      {iReceive && (
+        <a href="#receive" className="mb-6 flex items-center justify-between gap-3 rounded-2xl bg-emerald-700 px-4 py-3 text-sm font-semibold text-white xl:hidden">
+          <span className="flex items-center gap-2"><HandCoins size={17} /> Did you receive this money?</span>
+          <span className="shrink-0 rounded-full bg-white/20 px-3 py-1 text-xs">Confirm</span>
+        </a>
+      )}
+
       {r.status === "RETURNED" && mine && (
         <div className="mb-6 rounded-2xl bg-sky-50 p-4 text-sm text-sky-900 ring-1 ring-sky-200">
           <b>Returned for changes.</b> {r.approvals.find((a) => a.status === "RETURNED")?.comment} —{" "}
@@ -158,7 +205,7 @@ export default async function RequestPage({ params, searchParams }: { params: Pr
           <FlowTracker
             requester={r.requester.name}
             submittedAt={r.submittedAt}
-            steps={r.approvals.map((a) => ({
+            steps={[...r.approvals.map((a) => ({
               id: a.id,
               name: a.name,
               status: a.status,
@@ -167,7 +214,7 @@ export default async function RequestPage({ params, searchParams }: { params: Pr
               actedAt: a.actedAt,
               note: a.note?.includes("escalated to administrators") ? null : a.note,
               candidates: a.candidates.map((c) => c.user.name),
-            }))}
+            })), ...closing]}
           />
           {user.isAdmin && outdatedRoute && (
             <form action={rerouteAction} className="mt-4 flex flex-wrap items-center justify-between gap-2 rounded-xl bg-amber-50 p-3 text-sm text-amber-900">
@@ -238,11 +285,11 @@ export default async function RequestPage({ params, searchParams }: { params: Pr
 
           <section className="card p-5">
             <h2 className="mb-3 flex items-center gap-2 font-bold"><Paperclip size={17} /> Attachments</h2>
-            {r.attachments.length === 0 ? (
+            {documents.length === 0 ? (
               <p className="text-sm text-muted">No documents attached.</p>
             ) : (
               <ul className="grid gap-2 sm:grid-cols-2">
-                {r.attachments.map((a) => (
+                {documents.map((a) => (
                   <li key={a.id} className="flex items-center gap-3 rounded-xl border border-line p-3">
                     {a.contentType.startsWith("image/") ? (
                       // eslint-disable-next-line @next/next/no-img-element
@@ -266,18 +313,48 @@ export default async function RequestPage({ params, searchParams }: { params: Pr
             )}
           </section>
 
+          {expense && (r.settledAt || receipts.length > 0) && (
+            <ReceiptsCard
+              requestId={r.id}
+              canAdd={!!r.settledAt && canAddReceipts}
+              prompt={askReceipts.ask}
+              limits={limits}
+              receipts={receipts.map((a) => ({
+                id: a.id, name: a.fileName, url: fileUrl(a.blobKey)!, image: a.contentType.startsWith("image/"),
+                by: a.uploadedBy.name, on: date(a.createdAt), canRemove: a.uploadedById === user.id || isTreasury,
+              }))}
+            />
+          )}
+
           {(r.requesterSignatureKey || signed.length > 0) && (
             <section className="card p-5">
               <h2 className="mb-4 font-bold">Signatures</h2>
               <div className="grid grid-cols-2 gap-4 sm:grid-cols-3">
                 {r.requesterSignatureKey && <SigBox url={fileUrl(r.requesterSignatureKey)} name={r.requester.name} role="Requested by" at={r.submittedAt} />}
                 {signed.map((a) => <SigBox key={a.id} url={fileUrl(a.signatureKey)} name={a.actedBy?.name ?? ""} role={a.name} at={a.actedAt} />)}
+                {r.ackAt && <SigBox url={fileUrl(r.ackSignatureKey)} name={r.ackName ?? ""} role="Money received by" at={r.ackAt} />}
               </div>
             </section>
           )}
         </div>
 
         <aside className="space-y-6">
+          {iReceive && (
+            <AcknowledgePanel
+              requestId={r.id}
+              amount={money(r.settleAmount ?? r.amount, r.currency)}
+              paidBy={settledBy ?? null}
+              how={[r.settleMethod, r.settleRef, date(r.settleDate)].filter(Boolean).join(" · ")}
+              name={user.name}
+              signatureUrl={fileUrl(user.signatureKey)}
+            />
+          )}
+          {waitingAck && !iReceive && (
+            <div className="card flex gap-3 p-4 text-sm">
+              <HandCoins size={18} className="mt-0.5 shrink-0 text-amber-500" />
+              <p className="text-muted">Paid. Waiting for <b className="text-ink">{ackDepartments}</b> to confirm who received the money.</p>
+            </div>
+          )}
           {iAmApprover && pending && myView && (
             <ApprovalPanel
               requestId={r.id}
@@ -287,7 +364,7 @@ export default async function RequestPage({ params, searchParams }: { params: Pr
               signatureUrl={fileUrl(user.signatureKey)}
               settlement={
                 pending.capturesSettlement
-                  ? { category: r.type.category, declared: r.amount, currency: r.currency, payee: r.payee ?? r.requester.name, people: await loadPeople(), accounts: await loadAccounts([]) }
+                  ? { category: r.type.category, declared: r.amount, currency: r.currency, payee: r.payee ?? r.requester.name, people: await loadPeople(), accounts: await loadAccounts([]), receipts: expense ? askReceipts : undefined }
                   : null
               }
             />
@@ -304,7 +381,8 @@ export default async function RequestPage({ params, searchParams }: { params: Pr
           {showForms && r.status !== "DRAFT" && (
             <FormsCard
               r={r}
-              thresholds={{ voucherLimit: org.voucherLimit, sdaThreshold: org.sdaThreshold }}
+              thresholds={thresholds}
+              receipts={askReceipts}
               canRecordPayment={isTreasury && r.status === "APPROVED" && r.type.category === "EXPENSE"}
               settledBy={settledBy}
               payeeName={r.payee ?? r.requester.name}
@@ -320,7 +398,7 @@ export default async function RequestPage({ params, searchParams }: { params: Pr
               {r.activities.map((a) => (
                 <li key={a.id} className="relative">
                   <span className={`absolute -left-[27px] top-1 h-3 w-3 rounded-full ring-4 ring-white ${
-                    a.action === "APPROVED" || a.action === "COMPLETED" ? "bg-emerald-500" : a.action === "REJECTED" ? "bg-rose-500" : a.action === "RETURNED" ? "bg-sky-500" : a.action === "VIEWED" ? "bg-slate-300" : a.action === "PAYMENT_EDITED" ? "bg-amber-500" : "bg-brand-500"
+                    a.action === "APPROVED" || a.action === "COMPLETED" || a.action === "ACKNOWLEDGED" ? "bg-emerald-500" : a.action === "REJECTED" ? "bg-rose-500" : a.action === "RETURNED" ? "bg-sky-500" : a.action === "VIEWED" ? "bg-slate-300" : a.action === "PAYMENT_EDITED" ? "bg-amber-500" : "bg-brand-500"
                   }`} />
                   <p className="text-sm">
                     <b>{a.user?.name ?? "System"}</b> <span className="text-muted">{VERB[a.action] ?? a.action}</span>

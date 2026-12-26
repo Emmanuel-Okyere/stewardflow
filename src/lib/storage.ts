@@ -2,9 +2,11 @@ import "server-only";
 import { promises as fs } from "fs";
 import path from "path";
 import crypto from "crypto";
+import { cloudinaryTakes, deleteImage, getImage, inCloudinary, putImage } from "./cloudinary";
 
 /**
- * File storage for signatures, attachments and the church logo. In order of preference:
+ * File storage for signatures, attachments and the church logo.
+ * Images go to Cloudinary when it's set up (see cloudinary.ts). Everything else, in order of preference:
  *  - Vercel Blob (private store): BLOB_READ_WRITE_TOKEN is set (connect a Blob store to the Vercel project)
  *  - Azure Blob Storage: AZURE_STORAGE_CONNECTION_STRING is set
  *  - Database (StoredFile table): on Vercel with no Blob store, any Postgres database, or FILE_STORAGE=database.
@@ -57,8 +59,17 @@ export function newKey(folder: string, fileName: string) {
   return `${folder}/${Date.now()}-${crypto.randomBytes(8).toString("hex")}${ext}`;
 }
 
+/** Saves a file and returns the key to store: always use the returned one, it can differ from the one passed in */
 export async function putFile(key: string, data: Buffer, contentType: string) {
   key = safeKey(key);
+  if (cloudinaryTakes(contentType)) {
+    try {
+      return await putImage(key, data, contentType);
+    } catch (e) {
+      // Never lose someone's upload because Cloudinary is down or full: keep it in the normal storage
+      console.error("[storage] Cloudinary upload failed, saved in the normal storage instead:", e instanceof Error ? e.message : e);
+    }
+  }
   const provider = storageProvider();
   if (provider === "vercel") {
     const { put } = await import("@vercel/blob");
@@ -85,6 +96,12 @@ export async function putFile(key: string, data: Buffer, contentType: string) {
 
 export async function getFile(key: string): Promise<{ data: Buffer; contentType: string } | null> {
   key = safeKey(key);
+  if (inCloudinary(key)) {
+    return getImage(key).catch((e) => {
+      console.error("[storage] Cloudinary read failed:", e instanceof Error ? e.message : e);
+      return null;
+    });
+  }
   const provider = storageProvider();
   const fromPrimary = await readPrimary(provider, key).catch(() => null);
   if (fromPrimary) return fromPrimary;
@@ -125,6 +142,7 @@ async function readPrimary(provider: Provider, key: string): Promise<{ data: Buf
 export async function deleteFile(key: string) {
   try {
     key = safeKey(key);
+    if (inCloudinary(key)) return await deleteImage(key);
     const provider = storageProvider();
     if (provider === "vercel") {
       const { del } = await import("@vercel/blob");

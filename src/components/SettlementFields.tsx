@@ -61,18 +61,6 @@ export function SettlementFields({
         <label className="label">{refLabel}</label>
         <input name="settleRef" required={!income && method !== "Cash"} defaultValue={initial?.ref ?? ""} className="input" />
       </div>
-      {!income && (
-        <>
-          <div>
-            <label className="label">Received by</label>
-            {people.length ? (
-              <PeopleSelect name="settleParty" people={people} defaultValue={initial ? initial.party ?? payee ?? "" : payee ?? ""} first={payee} />
-            ) : (
-              <input name="settleParty" defaultValue={initial?.party ?? ""} className="input" placeholder={`Leave blank if ${payee ?? "the requester"} collects it`} />
-            )}
-          </div>
-        </>
-      )}
       {income && (
         <div>
           <label className="label">Handed in by</label>

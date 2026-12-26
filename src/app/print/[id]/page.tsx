@@ -5,7 +5,7 @@ import { db } from "@/lib/db";
 import { canViewRequest } from "@/lib/access";
 import { recordView } from "@/lib/workflow";
 import { requireOrg } from "@/lib/org";
-import { DOC_INFO, requestDocs, type DocKind } from "@/lib/documents";
+import { DOC_INFO, printableDocs, type DocKind } from "@/lib/documents";
 import { PrintButton } from "@/components/PrintButton";
 import { SummarySheet } from "@/components/forms/SummarySheet";
 import { PaperForm } from "@/components/forms/PaperForms";
@@ -33,7 +33,7 @@ export default async function PrintPage({ params, searchParams }: { params: Prom
   });
 
   // Once issued, the form kind is fixed; before that it follows the current amount
-  const docs: DocKind[] = requestDocs(r, { voucherLimit: org.voucherLimit, sdaThreshold: org.sdaThreshold });
+  const docs: DocKind[] = printableDocs(r, { voucherLimit: org.voucherLimit, sdaThreshold: org.sdaThreshold });
   const selected = doc && docs.includes(doc as DocKind) ? [doc as DocKind] : doc === "summary" || !docs.length ? [] : docs;
   const tabs: [string, string][] = [
     ...(docs.length ? ([["", "All forms"]] as [string, string][]) : []),

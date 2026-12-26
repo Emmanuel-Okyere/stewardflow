@@ -1,11 +1,11 @@
 import Link from "next/link";
-import { ArrowRight, Inbox, FileClock, TrendingDown, TrendingUp, Sparkles, BellRing } from "lucide-react";
+import { ArrowRight, Inbox, FileClock, TrendingDown, TrendingUp, Sparkles, BellRing, HandCoins } from "lucide-react";
 import { districtStatus } from "@/lib/accounts";
 import { requireUser } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { requireOrg } from "@/lib/org";
 import { creatableTypesWhere, visibleRequestsWhere } from "@/lib/access";
-import { myQueueWhere } from "@/lib/queries";
+import { myAckWhere, myQueueWhere } from "@/lib/queries";
 import { ago, money } from "@/lib/format";
 import { Avatar, Empty, StatusBadge, TypeIcon } from "@/components/ui";
 import { MyDeptBalance } from "@/components/MyDeptBalance";
@@ -15,7 +15,7 @@ export const metadata = { title: "Dashboard" };
 const ACTION_TEXT: Record<string, string> = {
   SUBMITTED: "submitted", APPROVED: "approved", REJECTED: "declined", RETURNED: "returned",
   VIEWED: "viewed", COMMENT: "commented on", COMPLETED: "completed", CANCELLED: "cancelled",
-  PAYMENT_EDITED: "changed the payment details of",
+  PAYMENT_EDITED: "changed the payment details of", ACKNOWLEDGED: "confirmed receiving the money for", RECEIPTS: "added receipts to", RECEIPT_REMOVED: "removed a receipt from",
 };
 
 export default async function Dashboard() {
@@ -64,6 +64,7 @@ export default async function Dashboard() {
   // District reminder for the treasury: last month's District money is paid in the first week
   const district = user.canFinance ? await districtStatus().catch(() => null) : null;
   const districtOpen = district ? [...district.overdue, ...district.due] : [];
+  const toConfirm = await db.request.findMany({ where: myAckWhere(user), orderBy: { ackDueAt: "asc" }, take: 3, select: { id: true, title: true, amount: true, settleAmount: true, currency: true } });
   const hour = new Date().getHours();
   const greet = hour < 12 ? "Good morning" : hour < 17 ? "Good afternoon" : "Good evening";
 
@@ -88,6 +89,16 @@ export default async function Dashboard() {
           <ArrowRight size={18} className="text-muted" />
         </Link>
       )}
+      {toConfirm.map((r) => (
+        <Link key={r.id} href={`/requests/${r.id}#receive`} className="flex items-center gap-3 rounded-2xl bg-emerald-50 p-4 ring-1 ring-emerald-200 transition hover:shadow-md">
+          <HandCoins size={20} className="shrink-0 text-emerald-700" />
+          <div className="min-w-0 flex-1 text-sm">
+            <div className="font-bold text-ink">Did you receive {money(r.settleAmount ?? r.amount, r.currency)}?</div>
+            <div className="truncate text-muted">{r.title}</div>
+          </div>
+          <ArrowRight size={18} className="text-muted" />
+        </Link>
+      ))}
       <section className="hero-bg relative overflow-hidden rounded-3xl p-6 text-white sm:p-8">
         <div className="absolute -right-10 -top-10 h-48 w-48 rotate-12 rounded-[2.5rem] border border-white/15 bg-white/5" />
         <div className="absolute bottom-[-40px] right-32 h-32 w-32 rounded-full border-8 border-[#2a9d8f]/30" />
@@ -96,7 +107,7 @@ export default async function Dashboard() {
         <p className="relative mt-2 max-w-xl text-white/70">
           {queueCount
             ? `${queueCount} request${queueCount > 1 ? "s" : ""} waiting for your review.`
-            : "Nothing is waiting for you."}
+            : toConfirm.length ? "You have money to confirm." : "Nothing is waiting for you."}
         </p>
         <div className="relative mt-5 flex flex-wrap gap-2">
           <Link href="/requests/new" className="btn bg-white text-brand-700 hover:bg-brand-50">

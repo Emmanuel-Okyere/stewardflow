@@ -15,6 +15,8 @@ export function StickyForm({ action, children, ...props }: Omit<ComponentProps<"
   return (
     <Pending.Provider value={pending}>
       <form
+        // pressed before the page is ready, the browser sends it itself: never put what was typed in the address
+        method="post"
         {...props}
         onSubmit={(e) => {
           e.preventDefault();

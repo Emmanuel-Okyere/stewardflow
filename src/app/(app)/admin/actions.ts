@@ -371,6 +371,8 @@ export async function saveSettings(_: R, fd: FormData): Promise<R> {
   const voucherLimit = Number(s(fd, "voucherLimit") || 100);
   const sdaThreshold = Number(s(fd, "sdaThreshold") || 5000);
   if (!(voucherLimit > 0) || !(sdaThreshold > voucherLimit)) return { error: "The SDA threshold must be higher than the voucher limit" };
+  const receiptPrompt = Number(s(fd, "receiptPrompt") || 3000);
+  if (!(receiptPrompt > 0)) return { error: "Enter the amount from which receipts are asked for" };
   const before = await getOrg();
   const logo = fd.get("logo");
   let logoKey: string | undefined;
@@ -393,6 +395,7 @@ export async function saveSettings(_: R, fd: FormData): Promise<R> {
       letterhead: s(fd, "letterhead") || null,
       voucherLimit,
       sdaThreshold,
+      receiptPrompt,
       ...(logoKey ? { logoKey } : {}),
     },
   });

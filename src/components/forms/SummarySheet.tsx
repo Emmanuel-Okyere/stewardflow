@@ -64,6 +64,7 @@ export function SummarySheet({ r, org, user }: { r: PrintRequest; org: Org; user
                 <Field label={income ? "Received via" : "Paid by"} value={[r.settleMethod, r.settleRef].filter(Boolean).join(" · ")} />
                 {accountsLabel(r) && <Field label={income ? "Paid into" : "Paid from"} value={accountsLabel(r)!} />}
                 <Field label={income ? "Date received" : "Date paid"} value={date(r.settleDate)} />
+                {r.ackAt && <Field label="Money received by" value={`${r.ackName} · ${date(r.ackAt)}`} />}
               </>
             )}
         </section>
@@ -117,6 +118,7 @@ export function SummarySheet({ r, org, user }: { r: PrintRequest; org: Org; user
         <section className="grid grid-cols-2 gap-6 pt-4 sm:grid-cols-3">
           <Sig url={fileUrl(r.requesterSignatureKey)} name={r.requester.name} role={income ? "Recorded by" : "Requested by"} at={r.submittedAt} />
           {signed.map((a) => <Sig key={a.id} url={fileUrl(a.signatureKey)} name={a.actedBy?.name ?? ""} role={a.name} at={a.actedAt} />)}
+          {r.ackAt && <Sig url={fileUrl(r.ackSignatureKey)} name={r.ackName ?? ""} role="Money received by" at={r.ackAt} />}
         </section>
 
         <footer className="flex justify-between border-t border-line pt-3 text-[10px] text-muted">

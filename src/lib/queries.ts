@@ -8,6 +8,20 @@ export const myQueueWhere = (userId: string): Prisma.RequestApprovalWhereInput =
   candidates: { some: { userId } },
 });
 
+/** Paid expenses this person can confirm receiving: their departments' money, unless they paid it out themselves */
+export const myAckWhere = (u: { id: string; departmentIds: string[] }): Prisma.RequestWhereInput => ({
+  status: "APPROVED",
+  ackDueAt: { not: null },
+  ackAt: null,
+  settledById: { not: u.id },
+  OR: [
+    { departmentId: { in: u.departmentIds } },
+    { forDepartmentId: { in: u.departmentIds } },
+    // a department with no members: the requester confirms
+    { requesterId: u.id, department: { memberships: { none: { isActive: true } } } },
+  ],
+});
+
 export const requestListInclude = {
   type: true,
   department: true,

@@ -35,7 +35,7 @@ To test without touching the shared (Neon) database in `.env`, use the Postgres 
 
 ```bash
 npm run db:local     # once: creates `stewardflow_local`, applies migrations, loads the officers
-npm run dev:local    # runs the app against it on http://localhost:3200
+npm run dev:local    # runs the app against it on http://localhost:3200 (sends no emails or texts, doesn't use Cloudinary)
 ```
 
 Everyone in it has the password above. Useful accounts:
@@ -74,6 +74,11 @@ You need three things: a Postgres database, a Vercel Blob store and a few enviro
    For more room, create a **private** Blob store (Vercel → Storage → Create → Blob) and connect it to the
    project; Vercel adds `BLOB_READ_WRITE_TOKEN`. New files then go to Blob, and files already in the
    database keep working. Files are never public: they're streamed through the app after a permission check.
+
+   To keep **images** (signatures, receipts, photos, the logo) in Cloudinary instead, set `CLOUDINARY_URL`
+   (copy it from Cloudinary → Settings → API Keys and put the real key and secret in it). They're stored as private files and still open only through
+   the app. PDFs and files uploaded earlier stay where they are, and if Cloudinary can't be reached the image is
+   saved in the normal storage.
 3. **Environment variables:**
    - `AUTH_SECRET`: run `openssl rand -hex 32`
    - `APP_ORIGIN`: e.g. `https://yourchurch.vercel.app`, used in email and SMS links

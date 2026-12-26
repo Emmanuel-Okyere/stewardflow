@@ -2,13 +2,15 @@ import type { Metadata, Viewport } from "next";
 import "./globals.css";
 import { getOrg } from "@/lib/org";
 import { StaleDeployGuard } from "@/components/StaleDeployGuard";
+import { InstallSetup } from "@/components/InstallApp";
 
 export async function generateMetadata(): Promise<Metadata> {
   const org = await getOrg().catch(() => null);
   return {
     title: { default: org ? `${org.shortName || org.name} · StewardFlow` : "StewardFlow", template: "%s · StewardFlow" },
     description: "Requisitions, income and approvals for churches",
-    icons: { icon: "/icon.svg" },
+    icons: { icon: "/icon.svg", apple: "/icons/apple-touch-icon.png" },
+    appleWebApp: { capable: true, title: "StewardFlow", statusBarStyle: "default" },
   };
 }
 
@@ -27,6 +29,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
       </head>
       <body className="min-h-dvh font-sans antialiased">
         <StaleDeployGuard />
+        <InstallSetup />
         {children}
       </body>
     </html>

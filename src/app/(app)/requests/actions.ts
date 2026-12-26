@@ -8,8 +8,8 @@ import { settleTitle } from "@/lib/request-titles";
 import { titleKey } from "@/lib/titles";
 import { anyDepartment } from "@/lib/forms";
 import { canViewRequest, creatableTypesWhere } from "@/lib/access";
-import { deleteFile, maxUploadBytes, newKey, putFile } from "@/lib/storage";
-import { actOnRequest, nextRefNo, editPayment, recordPayment, refreshPendingApprovers, rerouteToCurrentWorkflow, submitRequest, type Decision, type Settlement } from "@/lib/workflow";
+import { deleteFile, maxRequestBytes, maxUploadBytes, newKey, putFile } from "@/lib/storage";
+import { acknowledgeReceipt, actOnRequest, nextRefNo, editPayment, recordPayment, refreshPendingApprovers, rerouteToCurrentWorkflow, submitRequest, type Decision, type Settlement } from "@/lib/workflow";
 import { requireOrg } from "@/lib/org";
 
 const ALLOWED = /^(image\/(png|jpe?g|webp|heic|gif)|application\/pdf|application\/vnd\.openxmlformats-officedocument\.(spreadsheetml\.sheet|wordprocessingml\.document)|application\/msword|application\/vnd\.ms-excel|text\/csv)$/;
@@ -164,7 +164,80 @@ export async function saveRequest(_: unknown, fd: FormData): Promise<{ error?: s
   }
   if (newTitleUse) await settleTitle(type.category, title, true);
   revalidatePath("/", "layout");
-  redirect(`/requests/${requestId}`);
+  redirect(`/requests/${requestId}${intent === "submit" ? "?done=submitted" : ""}`);
+}
+
+const RECEIPT_TYPES = /^(image\/(png|jpe?g|webp|heic|gif)|application\/pdf)$/;
+
+/** The receipts chosen on a form, or why they can't be accepted */
+function receiptsFrom(fd: FormData): { files: File[]; error?: string } {
+  const files = fd.getAll("receipts").filter((f): f is File => f instanceof File && f.size > 0);
+  for (const f of files) {
+    if (f.size > maxUploadBytes()) return { files, error: `${f.name} is larger than ${maxUploadBytes() / 1024 / 1024} MB` };
+    if (!RECEIPT_TYPES.test(f.type)) return { files, error: `${f.name}: receipts must be photos or PDF files` };
+  }
+  if (files.reduce((n, f) => n + f.size, 0) > maxRequestBytes()) return { files, error: "These receipts are too large to send together. Add a few at a time." };
+  return { files };
+}
+
+async function saveReceipts(requestId: string, userId: string, files: File[]) {
+  for (const f of files) {
+    const key = await putFile(newKey(`attachments/${requestId}`, f.name), Buffer.from(await f.arrayBuffer()), f.type);
+    await db.attachment.create({
+      data: { requestId, uploadedById: userId, fileName: f.name.slice(0, 200), contentType: f.type, size: f.size, blobKey: key, kind: "RECEIPT" },
+    });
+  }
+  if (files.length) {
+    await db.activity.create({ data: { requestId, userId, action: "RECEIPTS", note: files.map((f) => f.name.slice(0, 80)).join(", ") } });
+  }
+}
+
+const isTreasury = (u: { isAdmin: boolean; roleKeys: string[] }) => u.isAdmin || u.roleKeys.some((k) => ["TREASURER", "ASST_TREASURER"].includes(k));
+
+/** Receipts added after the payment: by the treasury, the requester or anyone in the department */
+export async function addReceiptsAction(_: unknown, fd: FormData): Promise<{ error?: string; ok?: string }> {
+  const user = await requireUser();
+  const r = await db.request.findUnique({ where: { id: String(fd.get("requestId")) }, include: { type: true } });
+  if (!r || r.type.category !== "EXPENSE" || !r.settledAt) return { error: "Receipts can be added once the payment is recorded" };
+  const mine = [...user.departmentIds, ...user.elderDepartmentIds];
+  if (!isTreasury(user) && r.requesterId !== user.id && !mine.includes(r.departmentId) && !(r.forDepartmentId && mine.includes(r.forDepartmentId)))
+    return { error: "Only the department or the treasury can add receipts" };
+  const { files, error } = receiptsFrom(fd);
+  if (error) return { error };
+  if (!files.length) return { error: "Choose at least one receipt" };
+  try {
+    await saveReceipts(r.id, user.id, files);
+  } catch (e) {
+    return { error: msg(e) };
+  }
+  revalidatePath(`/requests/${r.id}`);
+  return { ok: "Saved" };
+}
+
+/** Whoever added a receipt, or the treasury, can take it off again; the history keeps a note of it */
+export async function deleteReceipt(fd: FormData) {
+  const user = await requireUser();
+  const att = await db.attachment.findUnique({ where: { id: String(fd.get("id")) } });
+  if (!att || att.kind !== "RECEIPT" || (att.uploadedById !== user.id && !isTreasury(user))) return;
+  await db.$transaction([
+    db.attachment.delete({ where: { id: att.id } }),
+    db.activity.create({ data: { requestId: att.requestId, userId: user.id, action: "RECEIPT_REMOVED", note: att.fileName } }),
+  ]);
+  await deleteFile(att.blobKey);
+  revalidatePath(`/requests/${att.requestId}`);
+}
+
+/** Someone in the department confirms they received the money */
+export async function acknowledgeAction(_: unknown, fd: FormData): Promise<{ error?: string }> {
+  const user = await requireUser();
+  const requestId = String(fd.get("requestId"));
+  try {
+    await acknowledgeReceipt(requestId, user.id);
+  } catch (e) {
+    return { error: msg(e) };
+  }
+  revalidatePath("/", "layout");
+  redirect(`/requests/${requestId}?done=received`);
 }
 
 export async function decide(_: unknown, fd: FormData): Promise<{ error?: string; ok?: string }> {
@@ -173,14 +246,27 @@ export async function decide(_: unknown, fd: FormData): Promise<{ error?: string
   const decision = String(fd.get("decision")) as Decision;
   if (!["APPROVE", "REJECT", "RETURN"].includes(decision)) return { error: "Unknown action" };
   if (fd.get("reviewed") !== "on") return { error: "Confirm you've reviewed the request" };
+  const receipts = decision === "APPROVE" ? receiptsFrom(fd) : { files: [] as File[] };
+  if (receipts.error) return { error: receipts.error };
+  let receiptsLost = false;
   try {
     await actOnRequest(requestId, user.id, decision, String(fd.get("comment") || "") || null, settlementFrom(fd));
   } catch (e) {
     return { error: msg(e) };
   }
+  if (receipts.files.length) {
+    // the payment is already saved, so a failed upload must not undo or hide it
+    try {
+      const paid = await db.request.findFirst({ where: { id: requestId, settledById: user.id, type: { category: "EXPENSE" } }, select: { id: true } });
+      if (paid) await saveReceipts(requestId, user.id, receipts.files);
+    } catch (e) {
+      console.error("receipts", e);
+      receiptsLost = true;
+    }
+  }
   revalidatePath("/", "layout");
   // open the updated request with a confirmation, rather than waiting on the old page to refresh
-  redirect(`/requests/${requestId}?done=${decision.toLowerCase()}`);
+  redirect(`/requests/${requestId}?done=${decision.toLowerCase()}${receiptsLost ? "&receipts=failed" : ""}`);
 }
 
 export async function addComment(fd: FormData) {
@@ -197,6 +283,7 @@ export async function submitDraft(fd: FormData) {
   const requestId = String(fd.get("requestId"));
   await submitRequest(requestId, user.id);
   revalidatePath("/", "layout");
+  redirect(`/requests/${requestId}?done=submitted`);
 }
 
 export async function cancelRequest(fd: FormData) {
@@ -216,7 +303,7 @@ export async function cancelRequest(fd: FormData) {
 export async function deleteAttachment(fd: FormData) {
   const user = await requireUser();
   const att = await db.attachment.findUnique({ where: { id: String(fd.get("id")) }, include: { request: true } });
-  if (!att || att.request.requesterId !== user.id || !["DRAFT", "RETURNED"].includes(att.request.status)) return;
+  if (!att || att.kind === "RECEIPT" || att.request.requesterId !== user.id || !["DRAFT", "RETURNED"].includes(att.request.status)) return;
   await db.attachment.delete({ where: { id: att.id } });
   await deleteFile(att.blobKey);
   revalidatePath(`/requests/${att.requestId}`);
@@ -267,13 +354,18 @@ export async function recordPaymentAction(_: unknown, fd: FormData): Promise<{ e
   const user = await requireUser();
   if (!user.isAdmin && !user.roleKeys.some((k) => ["TREASURER", "ASST_TREASURER"].includes(k)))
     return { error: "Only the treasury can record payments" };
+  const requestId = String(fd.get("requestId"));
+  const receipts = receiptsFrom(fd);
+  if (receipts.error) return { error: receipts.error };
   try {
-    await recordPayment(String(fd.get("requestId")), user.id, settlementFrom(fd));
+    await recordPayment(requestId, user.id, settlementFrom(fd));
   } catch (e) {
     return { error: msg(e) };
   }
+  let receiptsLost = false;
+  await saveReceipts(requestId, user.id, receipts.files).catch((e) => { console.error("receipts", e); receiptsLost = true; });
   revalidatePath("/", "layout");
-  return { ok: "Payment recorded" };
+  return { ok: receiptsLost ? "Payment recorded, but the receipts didn't upload. Please add them again." : "Payment recorded" };
 }
 
 /** Admin: apply the request type's current approval route to a request in progress */

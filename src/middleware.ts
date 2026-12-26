@@ -7,7 +7,7 @@ import { rotateRefreshToken } from "@/lib/tokens";
 // Node.js runtime so the middleware can reach the database to rotate refresh tokens
 export const config = {
   runtime: "nodejs",
-  matcher: ["/((?!_next/static|_next/image|favicon.ico|icon.svg).*)"],
+  matcher: ["/((?!_next/static|_next/image|favicon.ico|icon.svg|icons/|manifest.webmanifest|sw.js|offline.html).*)"],
 };
 
 // /api/cron checks its own secret (CRON_SECRET), sent by Vercel's scheduler

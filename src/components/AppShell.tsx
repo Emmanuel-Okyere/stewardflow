@@ -8,6 +8,7 @@ import {
 } from "lucide-react";
 import { Logo } from "./Logo";
 import { Avatar } from "./ui";
+import { InstallButton } from "./InstallApp";
 
 type Props = {
   children: React.ReactNode;
@@ -104,6 +105,7 @@ export function AppShell({ children, user, org, pendingCount, logout }: Props) {
           </span>
           <UserCircle2 size={18} className="text-white/50" />
         </Link>
+        <InstallButton className="mt-1 flex w-full items-center gap-3 rounded-xl px-3 py-2 text-sm font-semibold text-white/60 hover:bg-white/6 hover:text-white" />
         <form action={logout}>
           <button className="mt-1 flex w-full items-center gap-3 rounded-xl px-3 py-2 text-sm font-semibold text-white/60 hover:bg-white/6 hover:text-white">
             <LogOut size={17} /> Log out

@@ -5,6 +5,10 @@
  *   voucherLimit <= amount < sdaThreshold  -> Expense Request Form + Honour Certificate
  *   amount >= sdaThreshold (5000)          -> Expense Request Form + SDA voucher
  *                                             (treasurer records the payment first)
+ *
+ * The request form exists from the moment of submission and vouchers from approval. The Honour
+ * Certificate only exists once someone in the department confirms they received the money; at
+ * the SDA level the same person is filled in on the SDA voucher.
  */
 export type DocKind = "REQ" | "VOUCHER" | "HONOUR" | "SDA";
 
@@ -35,6 +39,19 @@ export function requestDocs(
 ): DocKind[] {
   if (r.docKind) return r.docKind.split(",").filter((k): k is DocKind => k in DOC_INFO);
   return documentsFor(r.type.category, r.amount, t);
+}
+
+type AckState = { ackDueAt: Date | null; ackAt: Date | null; settledAt: Date | null; certNo: string | null };
+
+/** Paid, and still waiting for someone in the department to confirm they received the money */
+export const awaitingAck = (r: Pick<AckState, "ackDueAt" | "ackAt">) => !!r.ackDueAt && !r.ackAt;
+
+/** The certificate is ready once receipt is confirmed (or was issued on a payment made before that step existed) */
+export const certificateReady = (r: AckState) => !!r.certNo && (!!r.ackAt || (!!r.settledAt && !r.ackDueAt));
+
+/** The forms that can be printed now */
+export function printableDocs(r: Parameters<typeof requestDocs>[0] & AckState, t: Thresholds): DocKind[] {
+  return requestDocs(r, t).filter((k) => k !== "HONOUR" || certificateReady(r));
 }
 
 /** The number printed on a form: the request's ref for the REQ form, otherwise the issued number */

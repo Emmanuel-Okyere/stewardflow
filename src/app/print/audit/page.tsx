@@ -3,7 +3,7 @@ import { requireUser } from "@/lib/auth";
 import { requireOrg } from "@/lib/org";
 import { fileUrl } from "@/lib/storage";
 import { accountsLabel, date, deptLabel, money, plural } from "@/lib/format";
-import { requestDocs } from "@/lib/documents";
+import { printableDocs } from "@/lib/documents";
 import { auditChecks, auditTotals, basisDate, BASIS_LABEL, loadAuditRequests, parseFilters, STATUS_OPTIONS } from "@/lib/audit";
 import { db } from "@/lib/db";
 import { PrintButton } from "@/components/PrintButton";
@@ -186,7 +186,7 @@ export default async function AuditPack({ searchParams }: { searchParams: Promis
       {rows.map((r) => (
         <div key={r.id}>
           {parts.has("summary") && <div className="sheet mx-auto mb-6 max-w-[210mm] print:max-w-none"><SummarySheet r={r} org={org} user={user} /></div>}
-          {parts.has("forms") && r.status === "APPROVED" && requestDocs(r, t).map((d) => (
+          {parts.has("forms") && r.status === "APPROVED" && printableDocs(r, t).map((d) => (
             <div key={d} className="sheet mx-auto mb-6 max-w-[210mm] print:max-w-none"><PaperForm kind={d} r={r} org={formOrg} /></div>
           ))}
         </div>

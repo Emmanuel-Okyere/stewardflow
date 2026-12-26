@@ -6,6 +6,7 @@ import Link from "next/link";
 import { decide } from "@/app/(app)/requests/actions";
 import { Flash } from "./ui";
 import { SubmitButton } from "./SubmitButton";
+import { ReceiptPicker, type UploadLimits } from "./ReceiptPicker";
 import { SettlementFields, type Account, type Person } from "./SettlementFields";
 
 export function ApprovalPanel({
@@ -16,10 +17,12 @@ export function ApprovalPanel({
   actionLabel: string;
   viewedAt: string;
   signatureUrl: string | null;
-  settlement?: { category: string; declared: number; currency: string; payee: string | null; people?: Person[]; accounts?: Account[] } | null;
+  settlement?: { category: string; declared: number; currency: string; payee: string | null; people?: Person[]; accounts?: Account[]; receipts?: { ask: boolean; limits: UploadLimits } } | null;
 }) {
   const [state, action] = useActionState(decide, null);
   const [reviewed, setReviewed] = useState(false);
+  const [receiptCount, setReceiptCount] = useState(0);
+  const askReceipts = !!settlement?.receipts?.ask && receiptCount === 0;
   if (state?.ok) return <Flash ok={state.ok} />;
   return (
     <StickyForm id="your-action" action={action} className="card scroll-mt-20 overflow-hidden ring-2 ring-brand-500/30">
@@ -38,6 +41,7 @@ export function ApprovalPanel({
           <span>I've reviewed this request</span>
         </label>
         {settlement && <SettlementFields {...settlement} />}
+        {settlement?.receipts && <ReceiptsField {...settlement.receipts} count={receiptCount} onCount={setReceiptCount} />}
         <div>
           <label className="label">Comment</label>
           <textarea name="comment" rows={3} className="input" placeholder="Required to return or decline" />
@@ -52,7 +56,7 @@ export function ApprovalPanel({
           )}
         </div>
         <div className="grid gap-2">
-          <SubmitButton name="decision" value="APPROVE" className="btn-primary !py-3" confirm={`${actionLabel}?`}>
+          <SubmitButton name="decision" value="APPROVE" className="btn-primary !py-3" confirm={askReceipts ? `No receipts added. ${actionLabel} anyway? They can be added later.` : `${actionLabel}?`}>
             <CheckCircle2 size={17} /> {actionLabel}
           </SubmitButton>
           <div className="grid grid-cols-2 gap-2">
@@ -69,3 +73,14 @@ export function ApprovalPanel({
   );
 }
 
+/** Optional receipts while paying; from the prompt amount up, it stands out */
+export function ReceiptsField({ ask, limits, count, onCount }: { ask: boolean; limits: UploadLimits; count: number; onCount: (n: number) => void }) {
+  const stress = ask && count === 0;
+  return (
+    <div className={stress ? "rounded-xl bg-amber-50 p-3 ring-1 ring-amber-300" : ""}>
+      <p className="label">Receipts (optional)</p>
+      {stress && <p className="mb-2 text-sm font-medium text-amber-900">This is a large payment. Add the receipts if you have them.</p>}
+      <ReceiptPicker limits={limits} onCount={onCount} />
+    </div>
+  );
+}

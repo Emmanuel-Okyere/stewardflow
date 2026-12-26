@@ -2,19 +2,20 @@ import { requireUser } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { requireOrg } from "@/lib/org";
 import { fileUrl } from "@/lib/storage";
-import { myQueueWhere } from "@/lib/queries";
+import { myAckWhere, myQueueWhere } from "@/lib/queries";
 import { planningQueue } from "@/lib/planning";
 import { AppShell } from "@/components/AppShell";
 import { logout } from "../auth-actions";
 
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
   const user = await requireUser();
-  const [org, requestCount, planningItems] = await Promise.all([
+  const [org, requestCount, planningItems, ackCount] = await Promise.all([
     requireOrg(),
     db.requestApproval.count({ where: myQueueWhere(user.id) }),
     planningQueue(user),
+    db.request.count({ where: myAckWhere(user) }),
   ]);
-  const pendingCount = requestCount + planningItems.length;
+  const pendingCount = requestCount + planningItems.length + ackCount;
   return (
     <AppShell
       user={{

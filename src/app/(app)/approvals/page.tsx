@@ -1,10 +1,10 @@
 import Link from "next/link";
-import { Inbox, CheckCheck, ArrowRight, ClipboardList } from "lucide-react";
+import { HandCoins, Inbox, CheckCheck, ArrowRight, ClipboardList } from "lucide-react";
 import { planningQueue } from "@/lib/planning";
 import { date } from "@/lib/format";
 import { requireUser } from "@/lib/auth";
 import { db } from "@/lib/db";
-import { myQueueWhere, requestListInclude } from "@/lib/queries";
+import { myAckWhere, myQueueWhere, requestListInclude } from "@/lib/queries";
 import { Empty, PageHeader } from "@/components/ui";
 import { RequestList } from "@/components/RequestList";
 
@@ -13,7 +13,7 @@ export const metadata = { title: "My approvals" };
 export default async function Approvals() {
   const user = await requireUser();
   const planning = await planningQueue(user);
-  const [queue, done] = await Promise.all([
+  const [queue, done, toConfirm] = await Promise.all([
     db.request.findMany({
       where: { approvals: { some: myQueueWhere(user.id) } },
       include: requestListInclude,
@@ -25,6 +25,7 @@ export default async function Approvals() {
       orderBy: { updatedAt: "desc" },
       take: 10,
     }),
+    db.request.findMany({ where: myAckWhere(user), include: requestListInclude, orderBy: { ackDueAt: "asc" } }),
   ]);
   return (
     <>
@@ -37,6 +38,16 @@ export default async function Approvals() {
         </div>
         {queue.length ? <RequestList rows={queue} /> : <Empty title="All caught up" icon={CheckCheck} />}
       </div>
+      {toConfirm.length > 0 && (
+        <div className="card mb-8 overflow-hidden">
+          <div className="flex items-center gap-2 border-b border-line px-5 py-4">
+            <HandCoins size={18} className="text-emerald-700" />
+            <h2 className="font-bold">Money to confirm</h2>
+            <span className="ml-1 rounded-full bg-emerald-700 px-2 py-0.5 text-xs font-bold text-white">{toConfirm.length}</span>
+          </div>
+          <RequestList rows={toConfirm} />
+        </div>
+      )}
       {planning.length > 0 && (
         <div className="card mb-8 overflow-hidden">
           <div className="flex items-center gap-2 border-b border-line px-5 py-4">
