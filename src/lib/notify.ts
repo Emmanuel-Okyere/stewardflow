@@ -4,9 +4,10 @@ import { db } from "./db";
 import { esc, htmlToText, layout, mailEnabled, sendMail } from "./mail";
 import { sendSms, smsEnabled } from "./sms";
 import { getOrg } from "./org";
+import { asPush, pushToUsers } from "./push";
 
 /**
- * One notification -> an email and/or an SMS, depending on what is configured
+ * One notification -> an email, an SMS and a push to the person's devices, depending on what is configured
  * and on the person's preferences. Every message is written to the outbox
  * (EmailLog) first, then delivered; failures are retried up to MAX_ATTEMPTS and
  * can be retried again from Admin -> Message outbox.
@@ -24,6 +25,8 @@ const MAX_ATTEMPTS = 3;
 
 export async function notify(notices: Notice[]) {
   if (!notices.length) return;
+  // Devices first: it's the quickest. (Someone being invited has none yet.)
+  later(() => pushToUsers(notices.filter((n) => n.kind !== "invite").map((n) => ({ userId: n.userId, push: asPush(n) }))));
   const org = await getOrg();
   const orgName = org?.shortName || org?.name || "StewardFlow";
   const users = await db.user.findMany({

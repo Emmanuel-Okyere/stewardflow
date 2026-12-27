@@ -74,6 +74,7 @@ model User {
   activities             Activity[]
   attachments            Attachment[]
   refreshTokens          RefreshToken[]
+  pushDevices            PushDevice[]
   committees             CommitteeMember[]
   plansPrepared          DeptPlan[]          @relation("PlanPreparer")
   reportsPrepared        DeptReport[]        @relation("ReportPreparer")
@@ -422,6 +423,22 @@ model RefreshToken {
 
   @@index([userId])
   @@index([familyId])
+}
+
+/// A phone or browser where someone turned on notifications. Tied to the sign-in on that device:
+/// signing out, or being signed out by an admin, stops them.
+model PushDevice {
+  id        String   @id @default(cuid())
+  userId    String
+  familyId  String
+  endpoint  String   @unique
+  p256dh    String
+  auth      String
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
 }
 
 /**

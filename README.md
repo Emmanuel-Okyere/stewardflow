@@ -227,6 +227,10 @@ Set up like Face2Face:
 - Approvers get an email and an SMS when a request reaches them. Requesters hear when it is approved,
   returned or declined. Invitations and password-change notices go out on both channels.
   Members can switch email or SMS alerts off in **My profile**.
+- **Phone and computer notifications** (Web Push, free) carry the same messages. Each person turns them on per device,
+  from the dashboard or **My profile**. They stop when that device is signed out. On iPhone and iPad the app must be on
+  the Home Screen first. There is nothing to set up: the keys come from `AUTH_SECRET`, and `APP_ORIGIN` must be the
+  site's real `https://` address.
 - Every message goes through the **Message outbox** (Admin): queued, sent, failed with the error,
   or logged (the channel isn't configured). Temporary failures retry automatically. Admins can resend
   queued messages and retry failed ones.

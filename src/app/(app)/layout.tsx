@@ -5,6 +5,8 @@ import { fileUrl } from "@/lib/storage";
 import { myAckWhere, myQueueWhere } from "@/lib/queries";
 import { planningQueue } from "@/lib/planning";
 import { AppShell } from "@/components/AppShell";
+import { PushSync } from "@/components/PushNotifications";
+import { pushPublicKey } from "@/lib/push";
 import { logout } from "../auth-actions";
 
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
@@ -32,6 +34,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
       pendingCount={pendingCount}
       logout={logout}
     >
+      <PushSync publicKey={pushPublicKey()} sessionId={user.sessionId} />
       {children}
     </AppShell>
   );

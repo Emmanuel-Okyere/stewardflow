@@ -8,6 +8,8 @@ import { creatableTypesWhere, visibleRequestsWhere } from "@/lib/access";
 import { myAckWhere, myQueueWhere } from "@/lib/queries";
 import { ago, money } from "@/lib/format";
 import { Avatar, Empty, StatusBadge, TypeIcon } from "@/components/ui";
+import { PushPrompt } from "@/components/PushNotifications";
+import { pushPublicKey } from "@/lib/push";
 import { MyDeptBalance } from "@/components/MyDeptBalance";
 
 export const metadata = { title: "Dashboard" };
@@ -77,6 +79,7 @@ export default async function Dashboard() {
 
   return (
     <div className="space-y-8">
+      <PushPrompt publicKey={pushPublicKey()} />
       {districtOpen.length > 0 && (
         <Link href="/accounts" className={`flex items-center gap-3 rounded-2xl p-4 ring-1 transition hover:shadow-md ${district!.overdue.length ? "bg-rose-50 ring-rose-200" : "bg-amber-50 ring-amber-200"}`}>
           <BellRing size={20} className={district!.overdue.length ? "text-rose-600" : "text-amber-600"} />
