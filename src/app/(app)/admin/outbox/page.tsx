@@ -1,13 +1,15 @@
 import Link from "next/link";
 import { Mail, MessageSquareText, RotateCcw, Send, CheckCircle2, CircleOff } from "lucide-react";
 import { requireAdmin } from "@/lib/auth";
+import { requireOrg } from "@/lib/org";
 import { db } from "@/lib/db";
 import { date, plural } from "@/lib/format";
+import { smsParts } from "@/lib/sms-text";
 import { displayPhone } from "@/lib/phone";
 import { hideReset, mailEnabled, smsEnabled } from "@/lib/notify";
 import { Empty, PageHeader } from "@/components/ui";
 import { SubmitButton } from "@/components/SubmitButton";
-import { retryMessages } from "../actions";
+import { retryMessages, switchSms } from "../actions";
 
 export const metadata = { title: "Message outbox" };
 
@@ -23,15 +25,18 @@ export default async function Outbox({ searchParams }: { searchParams: Promise<{
   await requireAdmin();
   const sp = await searchParams;
   const where = { ...(sp.channel ? { channel: sp.channel } : {}), ...(sp.status ? { status: sp.status } : {}) };
-  const [rows, counts] = await Promise.all([
+  const now = new Date();
+  const [org, smsThisMonth, rows, counts] = await Promise.all([
+    requireOrg(),
+    db.emailLog.count({ where: { channel: "sms", status: "SENT", sentAt: { gte: new Date(now.getFullYear(), now.getMonth(), 1) } } }),
     db.emailLog.findMany({ where, orderBy: { createdAt: "desc" }, take: 100 }),
     db.emailLog.groupBy({ by: ["status"], _count: true }),
   ]);
-  const msgs = rows.map((m) => (m.kind === "reset" ? { ...m, html: hideReset(m.html), body: hideReset(m.body) } : m));
+  const msgs = rows.map((m) => (m.kind === "reset" || m.kind === "sign" ? { ...m, html: hideReset(m.html), body: hideReset(m.body) } : m));
   const count = (s: string) => counts.find((c) => c.status === s)?._count ?? 0;
   const channels = [
-    { label: "Email (SMTP)", on: mailEnabled(), Icon: Mail },
-    { label: "SMS (GIANT SMS)", on: smsEnabled(), Icon: MessageSquareText },
+    { label: "Email (SMTP)", on: mailEnabled(), Icon: Mail, note: mailEnabled() ? "Connected" : "Not connected" },
+    { label: "SMS (GIANT SMS)", on: smsEnabled() && org.smsOn, Icon: MessageSquareText, note: !org.smsOn ? "Turned off" : smsEnabled() ? `On · ${smsThisMonth} sent this month` : "Not connected" },
   ];
   const filters: [string, string][] = [["", "All"], ["email", "Email"], ["sms", "SMS"]];
 
@@ -53,15 +58,26 @@ export default async function Outbox({ searchParams }: { searchParams: Promise<{
       />
       <div className="mb-6 grid gap-3 sm:grid-cols-2">
         {channels.map((c) => (
-          <div key={c.label} className="card flex items-start gap-3 p-4">
+          <div key={c.label} className="card flex items-center gap-3 p-4">
             <span className={`grid h-10 w-10 shrink-0 place-items-center rounded-xl ${c.on ? "bg-emerald-50 text-emerald-600" : "bg-slate-100 text-slate-500"}`}><c.Icon size={19} /></span>
-            <div className="min-w-0">
+            <div className="min-w-0 flex-1">
               <p className="flex items-center gap-1.5 font-bold">
                 {c.label}
                 {c.on ? <CheckCircle2 size={15} className="text-emerald-600" /> : <CircleOff size={15} className="text-slate-400" />}
               </p>
-              <p className="text-xs text-muted">{c.on ? "Connected" : "Not connected"}</p>
+              <p className="text-xs text-muted">{c.note}</p>
             </div>
+            {c.Icon === MessageSquareText && (
+              <form action={switchSms}>
+                <input type="hidden" name="to" value={org.smsOn ? "off" : "on"} />
+                <SubmitButton
+                  className={`${org.smsOn ? "btn-secondary" : "btn-primary"} whitespace-nowrap !py-2 text-sm`}
+                  confirm={org.smsOn ? "Turn off SMS? No text messages will be sent to anyone. Emails and app notifications carry on." : "Turn on SMS? Text messages will be sent again, and each one costs money."}
+                >
+                  {org.smsOn ? "Turn off SMS" : "Turn on SMS"}
+                </SubmitButton>
+              </form>
+            )}
           </div>
         ))}
       </div>
@@ -88,7 +104,7 @@ export default async function Outbox({ searchParams }: { searchParams: Promise<{
                   {m.channel === "sms" ? (
                     <div className="border-t border-line bg-canvas p-5">
                       <div className="max-w-sm rounded-2xl rounded-bl-sm bg-white p-3 text-sm shadow-sm">{m.body}</div>
-                      <p className="mt-2 text-xs text-muted">{m.body.length} characters · {m.body.length <= 160 ? "1 SMS" : plural(Math.ceil(m.body.length / 153), "SMS", "SMS")}</p>
+                      <p className="mt-2 text-xs text-muted">{m.body.length} characters · {plural(smsParts(m.body), "SMS", "SMS")}</p>
                     </div>
                   ) : (
                     <iframe srcDoc={m.html} sandbox="" className="h-[460px] w-full border-t border-line bg-canvas" title={m.subject} />

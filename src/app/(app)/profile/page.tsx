@@ -61,7 +61,7 @@ export default async function Profile({ searchParams }: { searchParams: Promise<
               <fieldset className="space-y-2 rounded-xl bg-canvas p-3">
                 <legend className="label !mb-0 px-1">Notifications</legend>
                 <label className="flex items-center gap-2 text-sm"><input type="checkbox" name="notifyEmail" defaultChecked={user.notifyEmail} className="h-4 w-4 accent-brand-600" /> Email</label>
-                <label className="flex items-center gap-2 text-sm"><input type="checkbox" name="notifySms" defaultChecked={user.notifySms} className="h-4 w-4 accent-brand-600" /> SMS {!user.phone && <span className="text-xs text-muted">(add a mobile number)</span>}</label>
+                <label className="flex items-center gap-2 text-sm"><input type="checkbox" name="notifySms" defaultChecked={user.notifySms} className="h-4 w-4 accent-brand-600" /> SMS {!org.smsOn ? <span className="text-xs text-muted">(turned off by the church)</span> : !user.phone && <span className="text-xs text-muted">(add a mobile number)</span>}</label>
                 <PushRow publicKey={pushPublicKey()} />
               </fieldset>
             </SimpleForm>

@@ -4,7 +4,7 @@ import { revalidatePath } from "next/cache";
 import { db } from "@/lib/db";
 import { requireAdmin } from "@/lib/auth";
 import { plural } from "@/lib/format";
-import { queueNotices } from "@/lib/notify";
+import { queueNotices, smsActive } from "@/lib/notify";
 import { sendResetLink } from "@/lib/reset";
 import { revokeAllForUser } from "@/lib/tokens";
 import { clearedAuthenticator, randomText } from "@/lib/two-step";
@@ -59,7 +59,7 @@ export async function sendPasswordLink(_: R, fd: FormData): Promise<R> {
   const u = await db.user.findUnique({ where: { id: String(fd.get("id")) } });
   if (!u?.isActive || !u.passwordHash) return { error: "This member can't sign in yet. Send an invitation instead." };
   await sendResetLink(u);
-  return { ok: `Link sent to ${u.email}${u.phone ? " and their phone" : ""}` };
+  return { ok: `Link sent to ${u.email}${u.phone && (await smsActive()) ? " and their phone" : ""}` };
 }
 
 /** For members who can't get the link. It is shown once, only lets them choose their own, and never skips the code step. */

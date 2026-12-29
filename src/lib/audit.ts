@@ -206,7 +206,7 @@ export async function auditChecks(rows: AuditRequest[], f: AuditFilters, t: Thre
   );
   add(
     { key: "no-docs", title: "Approved expenses with no supporting documents", why: "No receipt, invoice or quotation was attached. Payments the treasurer marked as not needing a receipt are left out.", level: "medium" },
-    rows.filter((r) => r.type.category === "EXPENSE" && r.status === "APPROVED" && r.needsReceipt !== false && r.attachments.length === 0)
+    rows.filter((r) => r.type.category === "EXPENSE" && r.status === "APPROVED" && r.needsReceipt !== false && !r.attachments.some((a) => a.kind !== "SIGNED"))
       .map((r) => ({ id: r.id, ref: r.refNo, note: `${money(r.amount)} · ${r.title}` })),
   );
   add(
@@ -220,6 +220,24 @@ export async function auditChecks(rows: AuditRequest[], f: AuditFilters, t: Thre
       const seen = new Map<string, string[]>();
       for (const a of r.approvals.filter((x) => x.status === "APPROVED" && x.actedById)) seen.set(a.actedBy!.name, [...(seen.get(a.actedBy!.name) ?? []), a.name]);
       return [...seen.entries()].filter(([, steps]) => steps.length > 1).map(([name, steps]) => ({ id: r.id, ref: r.refNo, note: `${name}: ${steps.join(" and ")}` }));
+    }),
+  );
+  const outside = rows.filter((r) => r.ackVia);
+  const HOW: Record<string, string> = { HERE: "signed in person", LINK: "signed by link", PAPER: "signed on paper" };
+  add(
+    { key: "outside", title: "Money received by someone without an account", why: "Signed for by a person outside the system. Their number is listed so a few can be called to check.", level: "info" },
+    outside.map((r) => ({ id: r.id, ref: r.refNo, note: `${money(r.settleAmount ?? r.amount)} · ${r.ackName}, ${r.ackPhone} · ${HOW[r.ackVia!]}, ${r.ackVia === "LINK" ? "sent" : "witnessed"} by ${r.ackWitness}` })),
+  );
+  // the same number under another name, on any request (not only the ones filtered)
+  const samePhone = outside.length
+    ? await db.request.findMany({ where: { ackPhone: { in: outside.map((r) => r.ackPhone!) }, ackAt: { not: null } }, select: { ackPhone: true, ackName: true } })
+    : [];
+  const key = (n: string | null) => (n ?? "").trim().replace(/\s+/g, " ").toLowerCase();
+  add(
+    { key: "outside-phone", title: "One phone number used by different receivers", why: "Two people signed for money with the same number. It may be shared, or one person using several names.", level: "high" },
+    outside.flatMap((r) => {
+      const others = new Map(samePhone.filter((x) => x.ackPhone === r.ackPhone && key(x.ackName) !== key(r.ackName)).map((x) => [key(x.ackName), x.ackName]));
+      return others.size ? [{ id: r.id, ref: r.refNo, note: `${r.ackPhone}: ${r.ackName}, also ${[...others.values()].join(", ")}` }] : [];
     }),
   );
   const edits = rows.length

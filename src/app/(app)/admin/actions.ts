@@ -4,7 +4,7 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { db } from "@/lib/db";
 import { requireAdmin } from "@/lib/auth";
-import { retryOutbox } from "@/lib/notify";
+import { retryOutbox, setSms } from "@/lib/notify";
 import { toE164 } from "@/lib/phone";
 import { decodeDataUrl, newKey, putFile } from "@/lib/storage";
 import { APPROVER_KINDS, plural, POSITIONS } from "@/lib/format";
@@ -428,6 +428,12 @@ export async function saveSettings(_: R, fd: FormData): Promise<R> {
 }
 
 /* ------------------------------ Outbox ----------------------------- */
+export async function switchSms(fd: FormData) {
+  await requireAdmin();
+  await setSms(fd.get("to") === "on");
+  revalidatePath("/", "layout");
+}
+
 
 export async function retryMessages(fd: FormData) {
   await requireAdmin();

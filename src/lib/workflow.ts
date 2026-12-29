@@ -136,6 +136,8 @@ export async function submitRequest(requestId: string, userId: string) {
         settledById: null,
         settledAt: null,
         ackDueAt: null, ackAt: null, ackById: null, ackName: null, ackPhone: null, ackSignatureKey: null,
+        ackVia: null, ackWitness: null, ackWitnessSignatureKey: null,
+        signVia: null, signName: null, signPhone: null, signToken: null, signExpires: null, signById: null,
       },
     });
     await tx.activity.create({
@@ -537,23 +539,38 @@ async function askForAck(tx: Tx, requestId: string, mails: Mail[]) {
   }
 }
 
-/** Someone in the department signs that they received the money; this issues the Honour Certificate */
-export async function acknowledgeReceipt(requestId: string, userId: string) {
+/** Someone without an account who took the money. `token` (hashed) is what allows it when they sign by link. */
+export type OutsideReceiver = { name: string; phone: string; signatureKey: string | null } & ({ via: "HERE" | "PAPER" } | { via: "LINK"; token: string });
+
+/**
+ * The money is signed for; this issues the Honour Certificate. Either the member received it themselves, or
+ * `outside` did and the member is the witness (for a link: the one who sent it).
+ */
+export async function acknowledgeReceipt(requestId: string, userId: string, outside?: OutsideReceiver) {
   const mails: Mail[] = [];
   await db.$transaction(async (tx) => {
     const r = await tx.request.findUniqueOrThrow({ where: { id: requestId } });
     if (r.ackAt) throw new Error(`${r.ackName ?? "Someone"} has already confirmed receiving this money`);
     if (r.status !== "APPROVED" || !awaitingAck(r)) throw new Error("There is no payment to confirm on this request yet");
-    if (!(await ackPeople(tx, r)).ids.includes(userId)) throw new Error("Only a member of the department can confirm receiving this money");
+    const byLink = outside?.via === "LINK";
+    if (!byLink && !(await ackPeople(tx, r)).ids.includes(userId)) throw new Error("Only a member of the department can confirm receiving this money");
     const actor = await tx.user.findUniqueOrThrow({ where: { id: userId } });
-    if (!actor.signatureKey) throw new Error("Add your signature in My profile first");
+    if (!byLink && !actor.signatureKey) throw new Error("Add your signature in My profile first");
 
+    const who = outside ?? actor;
     // claim it first, so two people confirming at once can't both be recorded
     const claimed = await tx.request.updateMany({
-      where: { id: requestId, ackAt: null },
-      data: { ackAt: new Date(), ackById: userId, ackName: actor.name, ackPhone: actor.phone, ackSignatureKey: actor.signatureKey, settleParty: actor.name },
+      // a link must still be the current one: not cancelled, replaced or expired meanwhile
+      where: { id: requestId, ackAt: null, ...(outside?.via === "LINK" ? { signVia: "LINK", signToken: outside.token, signExpires: { gt: new Date() } } : {}) },
+      data: {
+        ackAt: new Date(), ackById: userId,
+        ackName: who.name, ackPhone: who.phone, ackSignatureKey: who.signatureKey, settleParty: who.name,
+        ...(outside ? { ackVia: outside.via, ackWitness: actor.name, ackWitnessSignatureKey: byLink ? null : actor.signatureKey } : {}),
+        // the used link keeps its token so it can say "signed" when opened again
+        signVia: null, signName: null, signPhone: null, signExpires: null, signById: null, ...(byLink ? {} : { signToken: null }),
+      },
     });
-    if (!claimed.count) throw new Error("Someone has already confirmed receiving this money");
+    if (!claimed.count) throw new Error(byLink ? "This link can no longer be used" : "Someone has already confirmed receiving this money");
 
     let certNo = r.certNo;
     if (r.docKind?.split(",").includes("HONOUR") && !certNo) {
@@ -562,17 +579,17 @@ export async function acknowledgeReceipt(requestId: string, userId: string) {
     }
     const amount = money(r.settleAmount ?? r.amount, r.currency);
     await tx.activity.create({
-      data: { requestId, userId, action: "ACKNOWLEDGED", note: `${amount}${certNo ? ` · ${DOC_INFO.HONOUR.title} ${certNo} issued` : ""}` },
+      data: { requestId, userId, action: outside ? "ACKNOWLEDGED_OUTSIDE" : "ACKNOWLEDGED", note: `${amount}${outside ? ` · ${outside.name} (${outside.phone}) ${{ HERE: "signed in person", LINK: "signed by private link", PAPER: "signed on paper" }[outside.via]}` : ""}${certNo ? ` · ${DOC_INFO.HONOUR.title} ${certNo} issued` : ""}` },
     });
-    for (const id of new Set([r.requesterId, r.settledById])) {
-      if (!id || id === userId) continue;
+    for (const id of new Set([r.requesterId, r.settledById, ...(byLink ? [userId] : [])])) {
+      if (!id || (id === userId && !byLink)) continue;
       mails.push({
         userId: id,
         kind: "receipt_confirmed",
         requestId,
-        sms: `${actor.name} confirmed receiving ${amount} for ${r.refNo} "${short(r.title)}". ${appUrl(`/requests/${requestId}`)}`,
+        sms: `${who.name} confirmed receiving ${amount} for ${r.refNo} "${short(r.title)}". ${appUrl(`/requests/${requestId}`)}`,
         subject: `Money received: ${r.refNo} – ${r.title}`,
-        html: `<p><b>${esc(actor.name)}</b> confirmed receiving <b>${amount}</b> for <b>${esc(r.refNo)} – ${esc(r.title)}</b>.</p>
+        html: `<p><b>${esc(who.name)}</b> confirmed receiving <b>${amount}</b> for <b>${esc(r.refNo)} – ${esc(r.title)}</b>.</p>
 <p style="margin-top:24px">${button(appUrl(`/requests/${requestId}`), "Open request")}</p>`,
       });
     }

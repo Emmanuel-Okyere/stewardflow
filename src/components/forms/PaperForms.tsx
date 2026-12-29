@@ -35,6 +35,28 @@ function signers(r: PrintRequest): Partial<Record<Slot, Signer>> {
 const receiver = (r: PrintRequest): Signer | undefined =>
   r.ackAt ? { name: r.ackName ?? "", signatureUrl: fileUrl(r.ackSignatureKey), at: r.ackAt } : undefined;
 
+/** A form printed for someone without an account to sign by hand */
+export type ToSign = { name: string; phone: string; witness: string };
+
+/** Who took the money and, when they have no account, the member who witnessed it (or sent the link) */
+function ReceiverRows({ r, toSign, label, bold }: { r: PrintRequest; toSign?: ToSign; label: string; bold?: boolean }) {
+  if (toSign) {
+    return (
+      <div className="space-y-5 pb-3 pt-5">
+        <SignatureRow label={label} signer={{ name: toSign.name, signatureUrl: null, at: null }} bold={bold} />
+        <SignatureRow label="Witnessed by" signer={{ name: toSign.witness, signatureUrl: null, at: null }} bold={bold} />
+      </div>
+    );
+  }
+  const signer = receiver(r) ?? (r.settleParty ? { name: r.settleParty, signatureUrl: null, at: null } : undefined);
+  return (
+    <>
+      <SignatureRow label={label} signer={signer} note={r.ackVia === "PAPER" ? "Signed on paper, copy attached" : undefined} bold={bold} />
+      {r.ackVia && <SignatureRow label={r.ackVia === "LINK" ? "Link sent by" : "Witnessed by"} signer={{ name: r.ackWitness ?? "", signatureUrl: fileUrl(r.ackWitnessSignatureKey), at: r.ackAt }} note={r.ackVia === "LINK" ? "Signed by private link" : undefined} bold={bold} />}
+    </>
+  );
+}
+
 /* ------------------------------ Building blocks ------------------------------ */
 
 function Sheet({ children, status }: { children: React.ReactNode; status: string }) {
@@ -95,7 +117,7 @@ function Letterhead({ org, department, dateLabel, date }: { org: FormOrg; depart
   );
 }
 
-function SignatureRow({ label, signer, fallbackName, bold = true }: { label: string; signer?: Signer; fallbackName?: string; bold?: boolean }) {
+function SignatureRow({ label, signer, fallbackName, note, bold = true }: { label: string; signer?: Signer; fallbackName?: string; note?: string; bold?: boolean }) {
   return (
     <div className="grid grid-cols-[1.25fr_1fr] items-end gap-6 py-[6px]">
       <div className="flex items-end gap-1.5">
@@ -105,6 +127,7 @@ function SignatureRow({ label, signer, fallbackName, bold = true }: { label: str
       <div className="flex items-end gap-1.5">
         <span className={`shrink-0 ${bold ? "font-bold" : ""}`}>Signature</span>
         <span className="relative inline-block h-6 flex-1 border-b border-dotted border-black/70">
+          {!signer?.signatureUrl && note && <span className="absolute bottom-0 left-1 whitespace-nowrap text-[11px] italic text-[#1b2a6b]">{note}</span>}
           {signer?.signatureUrl && (
             // eslint-disable-next-line @next/next/no-img-element
             <img src={signer.signatureUrl} alt="" className="absolute bottom-0 left-2 h-11 max-w-[85%] object-contain object-left-bottom" />
@@ -201,11 +224,21 @@ export function ExpenseRequestForm({ r, org }: { r: PrintRequest; org: FormOrg }
   );
 }
 
-export function HonourCertificate({ r, org }: { r: PrintRequest; org: FormOrg }) {
+export function HonourCertificate({ r, org, toSign }: { r: PrintRequest; org: FormOrg; toSign?: ToSign }) {
   const s = signers(r);
   // payments made before receipt was confirmed in the app have no acknowledgement
-  const name = r.ackName || r.settleParty || r.payee || r.requester.name;
-  const purpose = [r.title, r.description].filter(Boolean).join(" – ");
+  const name = toSign?.name || r.ackName || r.settleParty || r.payee || r.requester.name;
+  // people often type the same words as title, description and item: print them once
+  const said = new Set<string>();
+  const once = (list: (string | null | undefined)[]) =>
+    list.filter((t): t is string => {
+      const key = (t ?? "").trim().replace(/\s+/g, " ").toLowerCase();
+      return !!key && !said.has(key) && !!said.add(key);
+    });
+  const [title, description] = once([r.title, r.description]);
+  // "Prepaid" + "Prepaid for the 1st week" reads better as the longer one alone
+  const purpose = description?.toLowerCase().startsWith(`${title!.trim().toLowerCase()} `) ? description : [title, description].filter(Boolean).join(" – ");
+  const items = once(r.lineItems.map((l) => l.description)).join(", ");
   const approved = r.status === "APPROVED";
   const cheque = r.settleMethod === "Cheque" ? r.settleRef : r.settleRef ? `${r.settleMethod} · ${r.settleRef}` : r.settleMethod;
   return (
@@ -216,10 +249,10 @@ export function HonourCertificate({ r, org }: { r: PrintRequest; org: FormOrg })
       <p className="mt-6 border-b-2 border-black pb-2" style={{ fontFamily: "Cambria, Georgia, serif" }}>
         CERT NO: <Fill min="min-w-[140px]">{r.certNo ?? ""}</Fill>
       </p>
-      <Letterhead org={org} department={deptLabel(r)} dateLabel="DATE" date={r.ackAt ?? r.completedAt ?? r.submittedAt} />
+      <Letterhead org={org} department={deptLabel(r)} dateLabel="DATE" date={toSign ? null : r.ackAt ?? r.completedAt ?? r.submittedAt} />
 
       <div className="mt-4 font-bold">
-        <Row label="NAME" bold>{r.ackPhone ? `${name}  (${r.ackPhone})` : name}</Row>
+        <Row label="NAME" bold>{toSign?.phone ?? r.ackPhone ? `${name}  (${toSign?.phone ?? r.ackPhone})` : name}</Row>
         <Row label="I hereby declare on my honour that I have received the sum of:" bold />
         <div className="flex items-end gap-2 py-[7px]">
           <Fill className="flex-1 font-medium">{amountInWords(r.amount, r.currency)}</Fill>
@@ -228,11 +261,11 @@ export function HonourCertificate({ r, org }: { r: PrintRequest; org: FormOrg })
           <span>) in respect of</span>
         </div>
         <p className="py-[7px]"><Fill className="w-full font-medium">{purpose}</Fill></p>
-        <p className="py-[7px]"><Fill className="w-full font-medium">{r.lineItems.map((l) => l.description).join(", ")}</Fill></p>
+        <p className="py-[7px]"><Fill className="w-full font-medium">{items}</Fill></p>
       </div>
 
       <div className="mt-8">
-        {r.ackAt && <SignatureRow label="Received by" signer={receiver(r)} />}
+        {(toSign || r.ackAt) && <ReceiverRows r={r} toSign={toSign} label="Received by" />}
         <SignatureRow label="Requested by" signer={{ name: r.requester.name, signatureUrl: fileUrl(r.requesterSignatureKey), at: r.submittedAt }} />
         <p className="font-bold">APPROVAL STATUS:</p>
         <SignatureRow label="Elder in Charge" signer={s.ELDER} />
@@ -248,7 +281,7 @@ export function HonourCertificate({ r, org }: { r: PrintRequest; org: FormOrg })
 }
 
 /** Payment Voucher (under the voucher limit) and the SDA voucher (at or above the SDA threshold) share this layout */
-export function PaymentVoucher({ r, org, kind }: { r: PrintRequest; org: FormOrg; kind: "VOUCHER" | "SDA" }) {
+export function PaymentVoucher({ r, org, kind, toSign }: { r: PrintRequest; org: FormOrg; kind: "VOUCHER" | "SDA"; toSign?: ToSign }) {
   const s = signers(r);
   const method = r.settleMethod
     ? r.settleMethod === "Cheque" && r.settleRef
@@ -274,7 +307,7 @@ export function PaymentVoucher({ r, org, kind }: { r: PrintRequest; org: FormOrg
       <Row label="Amount :">{cedis(r.amount, r.currency)}</Row>
       <Row label="The Sum Of:">{amountInWords(r.amount, r.currency)}</Row>
       <Row label="Payment Method:.">{methodLine}</Row>
-      <Row label="Amount Paid to:">{r.ackName ?? r.payee ?? r.requester.name}</Row>
+      <Row label="Amount Paid to:">{toSign?.name ?? r.ackName ?? r.payee ?? r.requester.name}</Row>
       <Row label="On Account Of:">{[r.title, `(${r.refNo})`].join(" ")}</Row>
 
       <div className="mt-4">
@@ -283,10 +316,10 @@ export function PaymentVoucher({ r, org, kind }: { r: PrintRequest; org: FormOrg
         <p className="font-bold">Authorized by:</p>
         <SignatureRow label="Church Pastor" signer={s.PASTOR} bold={false} />
         <div className="mt-3">
-          <SignatureRow label="Received By:" signer={receiver(r) ?? (r.settleParty ? { name: r.settleParty, signatureUrl: null, at: null } : undefined)} bold={false} />
-          {r.ackAt && (
+          <ReceiverRows r={r} toSign={toSign} label="Received By:" bold={false} />
+          {(toSign || r.ackAt) && (
             <div className="grid grid-cols-[1.25fr_1fr] gap-6">
-              <Row label="Phone">{r.ackPhone}</Row>
+              <Row label="Phone">{toSign?.phone ?? r.ackPhone}</Row>
               <Row label="Date received">{ddmmyyyy(r.ackAt)}</Row>
             </div>
           )}
@@ -301,10 +334,10 @@ export function PaymentVoucher({ r, org, kind }: { r: PrintRequest; org: FormOrg
   );
 }
 
-export function PaperForm({ kind, r, org }: { kind: DocKind; r: PrintRequest; org: FormOrg }) {
+export function PaperForm({ kind, r, org, toSign }: { kind: DocKind; r: PrintRequest; org: FormOrg; toSign?: ToSign }) {
   if (kind === "REQ") return <ExpenseRequestForm r={r} org={org} />;
-  if (kind === "HONOUR") return <HonourCertificate r={r} org={org} />;
-  return <PaymentVoucher r={r} org={org} kind={kind} />;
+  if (kind === "HONOUR") return <HonourCertificate r={r} org={org} toSign={toSign} />;
+  return <PaymentVoucher r={r} org={org} kind={kind} toSign={toSign} />;
 }
 
 export { DOC_INFO };

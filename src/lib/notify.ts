@@ -3,6 +3,7 @@ import "server-only";
 import { db } from "./db";
 import { esc, htmlToText, layout, mailEnabled, sendMail } from "./mail";
 import { sendSms, smsEnabled } from "./sms";
+import { plainSms } from "./sms-text";
 import { getOrg } from "./org";
 import { asPush, pushToUsers } from "./push";
 
@@ -23,8 +24,27 @@ export type Notice = {
 
 const MAX_ATTEMPTS = 3;
 
-/** Password reset links are for the member only: never shown in the outbox, and wiped from it once sent */
-export const hideReset = (text: string) => text.replace(/https?:\/\/[^\s"'<>]*\/reset\/[^\s"'<>]+/g, "[private link]");
+/** Password reset and signing links are for the person only: never shown in the outbox, and wiped from it once sent */
+export const hideReset = (text: string) => text.replace(/https?:\/\/[^\s"'<>]*\/(?:reset|sign)\/[^\s"'<>]+/g, "[private link]");
+
+const PRIVATE_LINK = new Set<string | null>(["reset", "sign"]);
+
+/** SMS is connected and an administrator hasn't switched it off */
+export const smsActive = async () => smsEnabled() && ((await getOrg())?.smsOn ?? true);
+
+/** A text to someone without an account. False when SMS isn't set up. */
+export async function textPhone(m: { phone: string; kind: string; subject: string; sms: string; requestId?: string }) {
+  const org = await getOrg();
+  if (org && !org.smsOn) return false;
+  const row = await db.emailLog.create({
+    data: {
+      channel: "sms", to: m.phone, subject: m.subject, html: "", body: plainSms(`${org?.shortName || org?.name || "StewardFlow"}: ${m.sms}`).slice(0, 459), kind: m.kind,
+      requestId: m.requestId, status: smsEnabled() ? "QUEUED" : "LOGGED",
+    },
+  });
+  if (smsEnabled()) later(() => deliver([row.id]));
+  return smsEnabled();
+}
 
 export async function notify(notices: Notice[]) {
   if (!notices.length) return;
@@ -52,8 +72,8 @@ export async function notify(notices: Notice[]) {
       });
       if (mailEnabled()) ids.push(row.id);
     }
-    if (u.phone && (u.notifySms || essential)) {
-      const text = `${orgName}: ${n.sms}`.slice(0, 459); // max 3 SMS segments
+    if (u.phone && (org?.smsOn ?? true) && (u.notifySms || essential)) {
+      const text = plainSms(`${orgName}: ${n.sms}`).slice(0, 459); // max 3 SMS segments
       const row = await db.emailLog.create({
         data: {
           channel: "sms", to: u.phone, subject: n.subject, html: "", body: text, kind: n.kind,
@@ -97,9 +117,14 @@ async function deliverOne(id: string) {
   });
   if (!claimed.count) return;
   const m = await db.emailLog.findUniqueOrThrow({ where: { id } });
+  // asked again right before sending, in case it was switched off meanwhile
+  if (m.channel === "sms" && !(await db.organization.findUnique({ where: { id: "org" }, select: { smsOn: true } }))?.smsOn) {
+    await db.emailLog.update({ where: { id }, data: { status: "LOGGED", error: null } });
+    return;
+  }
   const r = m.channel === "sms" ? await sendSms(m.to, m.body) : await sendMail(m.to, m.subject, m.html, m.body);
   if (r.ok) {
-    await db.emailLog.update({ where: { id }, data: { status: "SENT", sentAt: new Date(), error: null, providerId: r.id ?? null, ...(m.kind === "reset" ? { html: hideReset(m.html), body: hideReset(m.body) } : {}) } });
+    await db.emailLog.update({ where: { id }, data: { status: "SENT", sentAt: new Date(), error: null, providerId: r.id ?? null, ...(PRIVATE_LINK.has(m.kind) ? { html: hideReset(m.html), body: hideReset(m.body) } : {}) } });
     return;
   }
   const again = r.retry && m.attempts < MAX_ATTEMPTS;
@@ -109,8 +134,9 @@ async function deliverOne(id: string) {
 
 /** Admin: send anything still queued (e.g. after a restart) and retry failures */
 export async function retryOutbox(includeFailed: boolean) {
+  const sms = await smsActive();
   if (includeFailed) {
-    await db.emailLog.updateMany({ where: { status: "FAILED" }, data: { status: "QUEUED", attempts: 0, error: null } });
+    await db.emailLog.updateMany({ where: { status: "FAILED", ...(sms ? {} : { channel: "email" }) }, data: { status: "QUEUED", attempts: 0, error: null } });
   }
   // rows stuck in SENDING for 10+ minutes (process died mid-send) are re-queued
   await db.emailLog.updateMany({
@@ -120,7 +146,7 @@ export async function retryOutbox(includeFailed: boolean) {
   const queued = await db.emailLog.findMany({
     where: {
       status: "QUEUED",
-      OR: [...(mailEnabled() ? [{ channel: "email" }] : []), ...(smsEnabled() ? [{ channel: "sms" }] : [])],
+      OR: [...(mailEnabled() ? [{ channel: "email" }] : []), ...(sms ? [{ channel: "sms" }] : [])],
     },
     select: { id: true },
     take: 100,
@@ -128,6 +154,12 @@ export async function retryOutbox(includeFailed: boolean) {
   });
   await deliver(queued.map((q) => q.id));
   return queued.length;
+}
+
+/** Switch every SMS on or off. Ones still waiting are dropped, so they don't all go out late when it's on again. */
+export async function setSms(on: boolean) {
+  await db.organization.update({ where: { id: "org" }, data: { smsOn: on } });
+  if (!on) await db.emailLog.updateMany({ where: { channel: "sms", status: "QUEUED" }, data: { status: "LOGGED" } });
 }
 
 export { esc, mailEnabled, smsEnabled };

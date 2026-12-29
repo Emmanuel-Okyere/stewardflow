@@ -7,6 +7,9 @@ import { canViewRequest } from "@/lib/access";
 import { canAcknowledge, recordView } from "@/lib/workflow";
 import { fileUrl, maxRequestBytes, maxUploadBytes } from "@/lib/storage";
 import { awaitingAck, certificateReady, requestDocs } from "@/lib/documents";
+import { pastReceivers } from "@/lib/outside";
+import { smsEnabled } from "@/lib/notify";
+import { displayPhone } from "@/lib/phone";
 import { AcknowledgePanel } from "@/components/AcknowledgePanel";
 import { ReceiptsCard } from "@/components/ReceiptsCard";
 import { ago, date, money } from "@/lib/format";
@@ -26,7 +29,7 @@ const VERB: Record<string, string> = {
   CREATED: "created the request", SUBMITTED: "submitted for approval", VIEWED: "viewed the request", APPROVED: "approved",
   REJECTED: "declined", RETURNED: "returned for changes", SKIPPED: "step skipped", COMMENT: "commented", CANCELLED: "cancelled the request",
   COMPLETED: "request fully approved", EDITED: "updated the request", PAYMENT_EDITED: "changed the payment details",
-  ACKNOWLEDGED: "confirmed receiving the money", RECEIPTS: "added receipts", RECEIPT_REMOVED: "removed a receipt",
+  ACKNOWLEDGED: "confirmed receiving the money", ACKNOWLEDGED_OUTSIDE: "recorded who received the money", RECEIPTS: "added receipts", RECEIPT_REMOVED: "removed a receipt",
 };
 
 export default async function RequestPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ done?: string; receipts?: string }> }) {
@@ -106,12 +109,14 @@ export default async function RequestPage({ params, searchParams }: { params: Pr
   const expense = r.type.category === "EXPENSE";
   const waitingAck = awaitingAck(r);
   const iReceive = waitingAck && (await canAcknowledge(r.id, user.id));
+  const linkText = iReceive && r.signVia === "LINK" ? await db.emailLog.findFirst({ where: { requestId: r.id, kind: "sign" }, orderBy: { createdAt: "desc" }, select: { status: true } }) : null;
   const ackDepartments = [r.department.name, r.forDepartment?.name].filter((n, i, all) => n && all.indexOf(n) === i).join(" or ");
   const limits = { maxFileMb: maxUploadBytes() / 1024 / 1024, maxTotalMb: maxRequestBytes() / 1024 / 1024 };
   const askReceipts = { limits };
   const myDepartments = [...user.departmentIds, ...user.elderDepartmentIds];
   const canAddReceipts = isTreasury || mine || myDepartments.includes(r.departmentId) || (!!r.forDepartmentId && myDepartments.includes(r.forDepartmentId));
-  const documents = r.attachments.filter((a) => a.kind !== "RECEIPT");
+  const documents = r.attachments.filter((a) => !["RECEIPT", "SIGNED"].includes(a.kind));
+  const signedCopies = r.attachments.filter((a) => a.kind === "SIGNED");
   const receipts = r.attachments.filter((a) => a.kind === "RECEIPT");
   // after the approvals an expense is paid, then the department confirms who received the money
   const closing = expense && !["REJECTED", "CANCELLED"].includes(r.status) && !(r.settledAt && !r.ackDueAt && r.status === "APPROVED")
@@ -120,7 +125,7 @@ export default async function RequestPage({ params, searchParams }: { params: Pr
           id: "pay", name: "Payment", actionLabel: "", candidates: ["the treasury"], actedBy: settledBy, actedAt: r.settledAt,
           status: r.settledAt ? "APPROVED" : r.status === "APPROVED" ? "PENDING" : "WAITING",
         }]),
-        { id: "ack", name: "Money received", actionLabel: "", candidates: [ackDepartments], actedBy: r.ackName, actedAt: r.ackAt, status: r.ackAt ? "APPROVED" : waitingAck ? "PENDING" : "WAITING" },
+        { id: "ack", name: "Money received", actionLabel: "", candidates: [(waitingAck && r.signVia && r.signName) || ackDepartments], actedBy: r.ackName, actedAt: r.ackAt, status: r.ackAt ? "APPROVED" : waitingAck ? "PENDING" : "WAITING" },
       ]
     : [];
 
@@ -336,14 +341,18 @@ export default async function RequestPage({ params, searchParams }: { params: Pr
             />
           )}
 
-          {(r.requesterSignatureKey || signed.length > 0) && (
+          {(r.requesterSignatureKey || signed.length > 0 || r.ackAt) && (
             <section className="card p-5">
               <h2 className="mb-4 font-bold">Signatures</h2>
               <div className="grid grid-cols-2 gap-4 sm:grid-cols-3">
                 {r.requesterSignatureKey && <SigBox url={fileUrl(r.requesterSignatureKey)} name={r.requester.name} role="Requested by" at={r.submittedAt} />}
                 {signed.map((a) => <SigBox key={a.id} url={fileUrl(a.signatureKey)} name={a.actedBy?.name ?? ""} role={a.name} at={a.actedAt} />)}
                 {r.ackAt && <SigBox url={fileUrl(r.ackSignatureKey)} name={r.ackName ?? ""} role="Money received by" at={r.ackAt} />}
+                {r.ackVia && r.ackVia !== "LINK" && <SigBox url={fileUrl(r.ackWitnessSignatureKey)} name={r.ackWitness ?? ""} role="Witnessed by" at={r.ackAt} />}
               </div>
+              {signedCopies.map((a) => (
+                <a key={a.id} href={fileUrl(a.blobKey)!} target="_blank" className="mt-3 block text-sm font-semibold text-brand-700 hover:underline">Signed form: {a.fileName}</a>
+              ))}
             </section>
           )}
         </div>
@@ -351,6 +360,17 @@ export default async function RequestPage({ params, searchParams }: { params: Pr
         <aside className="space-y-6">
           {iReceive && (
             <AcknowledgePanel
+              outside={{
+                title: r.title,
+                church: org.name,
+                people: (await pastReceivers([r.departmentId, ...(r.forDepartmentId ? [r.forDepartmentId] : [])])),
+                canText: org.smsOn && (smsEnabled() || process.env.NODE_ENV !== "production"),
+                limits,
+                waiting: r.signVia ? {
+                  via: r.signVia === "LINK" ? "LINK" : "PAPER", name: r.signName ?? "", phone: displayPhone(r.signPhone),
+                  until: r.signExpires ? date(r.signExpires) : null, expired: !!r.signExpires && r.signExpires < new Date(), failed: linkText?.status === "FAILED",
+                } : null,
+              }}
               requestId={r.id}
               amount={money(r.settleAmount ?? r.amount, r.currency)}
               paidBy={settledBy ?? null}

@@ -7,7 +7,7 @@ import { SubmitButton } from "@/components/SubmitButton";
 import { Flash } from "@/components/ui";
 import { requestReset } from "../auth-actions";
 
-export function ForgotForm() {
+export function ForgotForm({ sms }: { sms: boolean }) {
   const [state, action] = useActionState(requestReset, null);
   if (state?.sent) {
     return (
@@ -15,7 +15,7 @@ export function ForgotForm() {
         <span className="grid h-12 w-12 place-items-center rounded-2xl bg-emerald-50 text-emerald-600"><MailCheck size={24} /></span>
         <h1 className="mt-4 text-2xl font-extrabold text-ink">Check your messages</h1>
         <p className="mt-2 text-sm text-muted">
-          If <b className="break-words text-ink">{state.sent}</b> has an account, a link is on its way by email and SMS. It works for 1 hour.
+          If <b className="break-words text-ink">{state.sent}</b> has an account, a link is on its way by email{sms ? " and SMS" : ""}. It works for 1 hour.
         </p>
         <Link href="/login" className="btn-secondary mt-6 w-full">Back to sign in</Link>
       </div>

@@ -24,6 +24,7 @@ export async function requireOrg() {
       sdaThreshold: 5000,
       receiptPrompt: 3000,
       twoStepNew: false,
+      smsOn: true,
       createdAt: new Date(),
       updatedAt: new Date(),
     }

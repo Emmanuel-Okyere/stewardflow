@@ -40,6 +40,8 @@ model Organization {
   receiptPrompt    Float    @default(3000)
   /// New members get two-step sign-in from the start
   twoStepNew       Boolean  @default(false)
+  /// Admin switch: off = no SMS at all (they cost money); email and push carry on
+  smsOn            Boolean  @default(true)
   createdAt        DateTime @default(now())
   updatedAt        DateTime @updatedAt
 }
@@ -285,6 +287,19 @@ model Request {
   ackName               String?
   ackPhone              String?
   ackSignatureKey       String?
+  /// Set when the receiver has no account: HERE (signed on a member's device) | LINK (by SMS link) | PAPER.
+  /// ackById is then the member who handled it, who is also the witness (or, for a link, who sent it).
+  ackVia                String?
+  ackWitness            String?
+  ackWitnessSignatureKey String?
+  /// Waiting for someone without an account to sign: LINK | PAPER
+  signVia               String?
+  signName              String?
+  signPhone             String?
+  /// SHA-256 of the private link's token; the token itself is only in the SMS
+  signToken             String?   @unique
+  signExpires           DateTime?
+  signById              String?
   createdAt             DateTime  @default(now())
   updatedAt             DateTime  @updatedAt
 
@@ -378,7 +393,7 @@ model Attachment {
   contentType  String
   size         Int
   blobKey      String
-  /// SUPPORT (sent with the request) | RECEIPT (proof of what was bought, added at or after payment)
+  /// SUPPORT (sent with the request) | RECEIPT (proof of what was bought, added at or after payment) | SIGNED (paper form signed by the receiver)
   kind         String   @default("SUPPORT")
   createdAt    DateTime @default(now())
   request      Request  @relation(fields: [requestId], references: [id], onDelete: Cascade)

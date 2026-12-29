@@ -215,6 +215,9 @@ Existing databases: `npm run db:upgrade-planning` (add `-- --demo` for sample da
   devices) revokes sessions immediately, even before their access token expires.
 - **Forgot password?** on the sign-in page sends a link by email and SMS. It works once, for an hour, and signs out
   every device. The outbox never shows the link. Members who never finished setup get their invitation again.
+- **Money received by someone without an account**: a department member enters their name and phone, then they sign on the
+  member's device, by a private SMS link (`/sign/<token>`, 7 days, one signature, stored hashed) or on a printed form that is
+  photographed. The member is printed as the witness (or as the sender of the link), and Audit lists these payments.
 - **Two-step sign-in** (Admin → Two-step sign-in) can be on for everyone or chosen members. They set up an authenticator
   app once, then enter a code only on devices StewardFlow doesn't know (remembered 90 days). Eight one-time backup codes
   cover a lost phone, and an admin can reset it from the member's page. Five wrong codes lock it for 15 minutes.
@@ -246,7 +249,8 @@ Set up like Face2Face:
   default country (Church settings), so people can type `024 412 3456`.
 - Approvers get an email and an SMS when a request reaches them. Requesters hear when it is approved,
   returned or declined. Invitations and password-change notices go out on both channels.
-  Members can switch email or SMS alerts off in **My profile**.
+  Members can switch email or SMS alerts off in **My profile**. An administrator can stop every SMS (they cost money)
+  with **Turn off SMS** in Admin → Message outbox; email and app notifications carry on.
 - **Phone and computer notifications** (Web Push, free) carry the same messages. Each person turns them on per device,
   from the dashboard or **My profile**. They stop when that device is signed out. On iPhone and iPad the app must be on
   the Home Screen first. There is nothing to set up: the keys come from `AUTH_SECRET`, and `APP_ORIGIN` must be the

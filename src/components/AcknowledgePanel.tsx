@@ -6,14 +6,15 @@ import { acknowledgeAction } from "@/app/(app)/requests/actions";
 import { StickyForm } from "./StickyForm";
 import { SubmitButton } from "./SubmitButton";
 import { Flash } from "./ui";
+import { OutsideReceiver } from "./OutsideReceiver";
 
 /** The last step of an expense: the person in the department who took the money signs for it */
 export function AcknowledgePanel({
-  requestId, amount, paidBy, how, name, signatureUrl,
-}: { requestId: string; amount: string; paidBy: string | null; how: string; name: string; signatureUrl: string | null }) {
+  requestId, amount, paidBy, how, name, signatureUrl, outside,
+}: { outside: Omit<React.ComponentProps<typeof OutsideReceiver>, "requestId" | "amount" | "canWitness">; requestId: string; amount: string; paidBy: string | null; how: string; name: string; signatureUrl: string | null }) {
   const [state, action] = useActionState(acknowledgeAction, null);
   return (
-    <StickyForm id="receive" action={action} className="card scroll-mt-20 overflow-hidden ring-2 ring-emerald-500/30">
+    <section id="receive" className="card scroll-mt-20 overflow-hidden ring-2 ring-emerald-500/30">
       <div className="flex items-center gap-3 bg-emerald-700 px-5 py-4 text-white">
         <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-white/15"><HandCoins size={20} /></span>
         <div className="min-w-0">
@@ -21,7 +22,7 @@ export function AcknowledgePanel({
           <p className="text-xl font-extrabold tabular-nums">{amount}</p>
         </div>
       </div>
-      <div className="space-y-4 p-5">
+      <StickyForm action={action} className="space-y-4 p-5">
         <Flash error={state?.error} />
         <input type="hidden" name="requestId" value={requestId} />
         <p className="text-sm text-muted">{how}{paidBy ? <> · paid out by <b className="text-ink">{paidBy}</b></> : null}</p>
@@ -38,7 +39,10 @@ export function AcknowledgePanel({
         <SubmitButton className="btn-primary w-full !py-3" confirm={`Confirm that you, ${name}, received ${amount}?`}>
           <HandCoins size={17} /> Yes, I received it
         </SubmitButton>
+      </StickyForm>
+      <div className="border-t border-line p-5">
+        <OutsideReceiver {...outside} requestId={requestId} amount={amount} canWitness={!!signatureUrl} />
       </div>
-    </StickyForm>
+    </section>
   );
 }

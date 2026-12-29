@@ -10,7 +10,7 @@ type Mode = "draw" | "type" | "upload";
  * Captures a signature three ways (draw with finger/mouse, type in a script font, or upload a photo)
  * and writes a trimmed transparent PNG data URL into a hidden input named `name`.
  */
-export function SignaturePad({ name = "signature", defaultName = "" }: { name?: string; defaultName?: string }) {
+export function SignaturePad({ name = "signature", defaultName = "", drawOnly = false, onSigned }: { onSigned?: (signed: boolean) => void; name?: string; defaultName?: string; drawOnly?: boolean }) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const padRef = useRef<SignaturePadLib | null>(null);
   const [mode, setMode] = useState<Mode>("draw");
@@ -18,6 +18,8 @@ export function SignaturePad({ name = "signature", defaultName = "" }: { name?: 
   const [typed, setTyped] = useState(defaultName);
   const [ink, setInk] = useState("#14213d");
   const [uploadError, setUploadError] = useState("");
+
+  useEffect(() => onSigned?.(!!value), [value, onSigned]);
 
   // Drawing pad
   useEffect(() => {
@@ -98,17 +100,19 @@ export function SignaturePad({ name = "signature", defaultName = "" }: { name?: 
     setValue(pad.isEmpty() ? "" : trim(canvasRef.current!));
   };
 
-  const tabs: { id: Mode; label: string; Icon: typeof PenLine }[] = [
+  const allTabs: { id: Mode; label: string; Icon: typeof PenLine }[] = [
     { id: "draw", label: "Draw", Icon: PenLine },
     { id: "type", label: "Type", Icon: Type },
     { id: "upload", label: "Upload", Icon: Upload },
   ];
 
+  const tabs = drawOnly ? [] : allTabs;
+
   return (
     <div>
       <input type="hidden" name={name} value={value} />
       <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-        <div className="inline-flex rounded-xl bg-brand-50 p-1">
+        <div className={drawOnly ? "hidden" : "inline-flex rounded-xl bg-brand-50 p-1"}>
           {tabs.map((t) => (
             <button
               key={t.id}

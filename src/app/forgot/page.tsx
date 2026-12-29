@@ -9,7 +9,7 @@ export default async function Forgot() {
   const org = await db.organization.findUnique({ where: { id: "org" } });
   return (
     <AuthFrame orgName={org?.name} tagline={org?.tagline}>
-      <ForgotForm />
+      <ForgotForm sms={org?.smsOn ?? true} />
     </AuthFrame>
   );
 }

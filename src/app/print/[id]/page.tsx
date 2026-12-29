@@ -5,7 +5,7 @@ import { db } from "@/lib/db";
 import { canViewRequest } from "@/lib/access";
 import { recordView } from "@/lib/workflow";
 import { requireOrg } from "@/lib/org";
-import { DOC_INFO, printableDocs, type DocKind } from "@/lib/documents";
+import { awaitingAck, DOC_INFO, printableDocs, requestDocs, type DocKind } from "@/lib/documents";
 import { PrintButton } from "@/components/PrintButton";
 import { SummarySheet } from "@/components/forms/SummarySheet";
 import { PaperForm } from "@/components/forms/PaperForms";
@@ -41,6 +41,9 @@ export default async function PrintPage({ params, searchParams }: { params: Prom
     ["summary", "Summary"],
   ];
   const active = doc && tabs.some(([v]) => v === doc) ? doc : docs.length ? "" : "summary";
+  // a copy for someone without an account to sign by hand
+  const formToSign = doc === "SIGN" && awaitingAck(r) && r.signVia === "PAPER" ? requestDocs(r, org).find((k) => k !== "REQ") : undefined;
+  const toSign = formToSign ? { name: r.signName ?? "", phone: r.signPhone ?? "", witness: r.signById ? (await db.user.findUnique({ where: { id: r.signById }, select: { name: true } }))?.name ?? "" : "" } : undefined;
   const formOrg = { name: org.name, letterhead: org.letterhead, logoKey: org.logoKey, currency: org.currency };
 
   return (
@@ -48,7 +51,7 @@ export default async function PrintPage({ params, searchParams }: { params: Prom
       <style>{`@page { size: A4; margin: 10mm; } @media print { .paper-sheet { break-after: page; padding: 0 !important; } .paper-sheet:last-child { break-after: auto; } }`}</style>
       <div className="no-print mx-auto mb-5 flex max-w-[210mm] flex-wrap items-center gap-3 px-4">
         <Link href={`/requests/${r.id}`} className="text-sm font-semibold text-brand-600">← Back</Link>
-        <nav className="flex flex-1 flex-wrap gap-1 rounded-xl bg-white p-1 shadow-sm">
+        {formToSign ? <p className="flex-1 text-sm font-semibold">For {r.signName} to sign</p> : <nav className="flex flex-1 flex-wrap gap-1 rounded-xl bg-white p-1 shadow-sm">
           {tabs.map(([v, l]) => (
             <Link
               key={l}
@@ -58,11 +61,11 @@ export default async function PrintPage({ params, searchParams }: { params: Prom
               {l}
             </Link>
           ))}
-        </nav>
+        </nav>}
         <PrintButton />
       </div>
       <div className="px-3 print:px-0">
-        {selected.length
+        {formToSign ? <PaperForm kind={formToSign} r={r} org={formOrg} toSign={toSign} /> : selected.length
           ? selected.map((d) => <PaperForm key={d} kind={d} r={r} org={formOrg} />)
           : <SummarySheet r={r} org={org} user={user} />}
       </div>

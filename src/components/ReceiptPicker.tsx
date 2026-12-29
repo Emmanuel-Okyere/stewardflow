@@ -7,7 +7,7 @@ export type UploadLimits = { maxFileMb: number; maxTotalMb: number };
 type Picked = { file: File; url: string | null };
 
 /** Choose several receipts, a few at a time (e.g. one photo after another on a phone). Sent as "receipts". */
-export function ReceiptPicker({ limits, onCount }: { limits: UploadLimits; onCount?: (n: number) => void }) {
+export function ReceiptPicker({ limits, label = "Add receipts", more = "Add another receipt", onCount }: { limits: UploadLimits; label?: string; more?: string; onCount?: (n: number) => void }) {
   const input = useRef<HTMLInputElement>(null);
   const [picked, setPicked] = useState<Picked[]>([]);
   const [busy, setBusy] = useState(false);
@@ -55,7 +55,7 @@ export function ReceiptPicker({ limits, onCount }: { limits: UploadLimits; onCou
     <div>
       <label className="flex cursor-pointer items-center justify-center gap-2 rounded-xl border-2 border-dashed border-line bg-white px-3 py-3 text-sm font-semibold text-brand-700 hover:bg-brand-50">
         {busy ? <Loader2 size={17} className="animate-spin" /> : <ReceiptText size={17} />}
-        {busy ? "Preparing photos…" : picked.length ? "Add another receipt" : "Add receipts"}
+        {busy ? "Preparing photos…" : picked.length ? more : label}
         <input ref={input} name="receipts" type="file" multiple accept="image/*,.pdf" className="sr-only" onChange={(e) => void add(e.currentTarget.files)} />
       </label>
       {picked.length > 0 && (

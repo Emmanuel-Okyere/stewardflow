@@ -122,7 +122,7 @@ export function SummarySheet({ r, org, user }: { r: PrintRequest; org: Org; user
         </section>
 
         <footer className="flex justify-between border-t border-line pt-3 text-[10px] text-muted">
-          <span>{r.attachments.length > 0 ? `${plural(r.attachments.length, "supporting document")} attached` : ""}</span>
+          <span>{r.attachments.some((a) => a.kind !== "SIGNED") ? `${plural(r.attachments.filter((a) => a.kind !== "SIGNED").length, "supporting document")} attached` : ""}</span>
           <span>Generated {date(new Date(), true)} by {user.name} · StewardFlow</span>
         </footer>
       </div>

@@ -17,7 +17,7 @@ export const metadata = { title: "Dashboard" };
 const ACTION_TEXT: Record<string, string> = {
   SUBMITTED: "submitted", APPROVED: "approved", REJECTED: "declined", RETURNED: "returned",
   VIEWED: "viewed", COMMENT: "commented on", COMPLETED: "completed", CANCELLED: "cancelled",
-  PAYMENT_EDITED: "changed the payment details of", ACKNOWLEDGED: "confirmed receiving the money for", RECEIPTS: "added receipts to", RECEIPT_REMOVED: "removed a receipt from",
+  PAYMENT_EDITED: "changed the payment details of", ACKNOWLEDGED: "confirmed receiving the money for", ACKNOWLEDGED_OUTSIDE: "had someone sign for the money for", RECEIPTS: "added receipts to", RECEIPT_REMOVED: "removed a receipt from",
 };
 
 export default async function Dashboard() {
