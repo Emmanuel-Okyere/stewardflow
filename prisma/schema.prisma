@@ -38,6 +38,8 @@ model Organization {
   sdaThreshold     Float    @default(5000)
   /// Payments at or above this ask for receipts (never required)
   receiptPrompt    Float    @default(3000)
+  /// New members get two-step sign-in from the start
+  twoStepNew       Boolean  @default(false)
   createdAt        DateTime @default(now())
   updatedAt        DateTime @updatedAt
 }
@@ -61,6 +63,19 @@ model User {
   lastLoginAt   DateTime?
   notifyEmail   Boolean   @default(true)
   notifySms     Boolean   @default(true)
+  /// Password set by an administrator: works until then, only to choose a new one
+  tempPasswordUntil DateTime?
+  /// Two-step sign-in: a code from an authenticator app on devices we don't know
+  twoStep       Boolean   @default(false)
+  twoStepAt     DateTime?
+  /// Encrypted (lib/two-step); null until the member has set up their app
+  totpSecret    String?
+  /// The last 30-second step used, so a code works once
+  totpLastStep  Int?
+  /// Hashes of unused backup codes, comma separated
+  backupCodes   String    @default("")
+  twoStepFails  Int       @default(0)
+  twoStepLockedUntil DateTime?
   createdAt     DateTime  @default(now())
   updatedAt     DateTime  @updatedAt
 
@@ -75,6 +90,7 @@ model User {
   attachments            Attachment[]
   refreshTokens          RefreshToken[]
   pushDevices            PushDevice[]
+  trustedDevices         TrustedDevice[]
   committees             CommitteeMember[]
   plansPrepared          DeptPlan[]          @relation("PlanPreparer")
   reportsPrepared        DeptReport[]        @relation("ReportPreparer")
@@ -121,6 +137,11 @@ model Department {
   isActive        Boolean  @default(true)
   elderInChargeId String?
   elderInCharge   User?    @relation("DepartmentElder", fields: [elderInChargeId], references: [id])
+  /// Handover: the elder who takes over on nextElderFrom, and the last one (approves reports from their time)
+  nextElderId      String?
+  nextElderFrom    DateTime?
+  formerElderId    String?
+  formerElderUntil DateTime?
   /// Spends on behalf of other departments (e.g. Administration): its expenses say which department they're for
   spendsForOthers Boolean  @default(false)
   /// Has its own bank deposit (e.g. Welfare, Saints Support Fund): its income is banked separately, not with Auxiliary
@@ -147,6 +168,8 @@ model Membership {
   startDate    DateTime   @default(now())
   endDate      DateTime?
   isActive     Boolean    @default(true)
+  /// Appointed but not yet in office (starts on startDate): can prepare the coming year's budget and programmes
+  incoming     Boolean    @default(false)
   user         User       @relation(fields: [userId], references: [id], onDelete: Cascade)
   department   Department @relation(fields: [departmentId], references: [id], onDelete: Cascade)
 
@@ -249,6 +272,8 @@ model Request {
   settleParty           String?
   settledById           String?
   settledAt             DateTime?
+  /// Expense: the treasurer's answer when paying. Yes = pay voucher, no = Honour Certificate. Empty until paid.
+  needsReceipt          Boolean?
   /// Church account the money was paid from (expense) or received into (income)
   settleAccountId       String?
   /// Expense: set when the payment is recorded; the department then confirms who received the money.
@@ -425,6 +450,20 @@ model RefreshToken {
   @@index([familyId])
 }
 
+/// A browser where someone entered their code and chose not to be asked again
+model TrustedDevice {
+  id         String   @id @default(cuid())
+  userId     String
+  tokenHash  String
+  /// The latest sign-in on it: signing that out from My profile also forgets the device
+  familyId   String
+  expiresAt  DateTime
+  createdAt  DateTime @default(now())
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, tokenHash])
+}
+
 /// A phone or browser where someone turned on notifications. Tied to the sign-in on that device:
 /// signing out, or being signed out by an admin, stops them.
 model PushDevice {
@@ -499,6 +538,7 @@ model DeptPlan {
   departmentId           String
   preparedById           String
   /// DRAFT | SUBMITTED | RETURNED | IN_REVIEW | FINALIZED
+  /// While RETURNED, returnedParts says which part(s) went back: BUDGET, PROGRAMME or both
   status                 String    @default("DRAFT")
   objectives             String?
   submittedAt            DateTime?
@@ -511,6 +551,7 @@ model DeptPlan {
   programmesReviewedAt   DateTime?
   programmesReviewedById String?
   finalizedAt            DateTime?
+  returnedParts          String?
   createdAt              DateTime  @default(now())
   updatedAt              DateTime  @updatedAt
 
@@ -520,6 +561,7 @@ model DeptPlan {
   programmes  PlanProgramme[]
   budgetLines PlanBudgetLine[]
   notes       PlanNote[]
+  adjustments BudgetAdjustment[]
 
   @@unique([cycleId, departmentId])
 }
@@ -533,7 +575,7 @@ model PlanProgramme {
   venue         String?
   audience      String?
   sortOrder     Int                     @default(0)
-  /// Programmes Committee: PENDING | RECOMMENDED | RESCHEDULED | NOT_RECOMMENDED
+  /// Programmes Committee: PENDING | RECOMMENDED | RESCHEDULED | NOT_RECOMMENDED | QUERY
   decision      String                  @default("PENDING")
   decisionNote  String?
   suggestedDate DateTime?
@@ -553,14 +595,32 @@ model PlanBudgetLine {
   category       String         @default("PROGRAMME")
   requested      Float
   sortOrder      Int            @default(0)
-  /// Finance Committee: PENDING | APPROVED | REDUCED | REJECTED
+  /// Finance Committee: PENDING | APPROVED | REDUCED | REJECTED | QUERY
   decision       String         @default("PENDING")
   approvedAmount Float?
+  /// Allocation after a later review (e.g. mid-year); replaces the approved amount
+  adjustedAmount Float?
   decisionNote   String?
   reviewedById   String?
   reviewedAt     DateTime?
   plan           DeptPlan       @relation(fields: [planId], references: [id], onDelete: Cascade)
   programme      PlanProgramme? @relation(fields: [programmeId], references: [id], onDelete: SetNull)
+}
+
+/// A change to a final budget by the Finance Committee (e.g. at the mid-year review)
+model BudgetAdjustment {
+  id          String   @id @default(cuid())
+  planId      String
+  lineId      String?
+  description String
+  was         Float
+  now         Float
+  reason      String
+  byId        String
+  createdAt   DateTime @default(now())
+  plan        DeptPlan @relation(fields: [planId], references: [id], onDelete: Cascade)
+
+  @@index([planId])
 }
 
 /// Timeline for plans and reports (submitted, returned, approved, committee notes...)

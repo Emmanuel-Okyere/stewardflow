@@ -3,7 +3,7 @@ import { FileBarChart2, ArrowRight, Inbox } from "lucide-react";
 import { requireUser } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { date } from "@/lib/format";
-import { approverIds, dueInfo, officerDepartments, seesAllPlanning } from "@/lib/planning";
+import { approverIds, dueInfo, myPlanningDepartments, officerDepartments, reportDepartmentIds, seesAllPlanning } from "@/lib/planning";
 import { Empty, PageHeader } from "@/components/ui";
 import { SubmitButton } from "@/components/SubmitButton";
 import { RowLink } from "@/components/RowLink";
@@ -16,7 +16,16 @@ export default async function DeptReports({ searchParams }: { searchParams: Prom
   const user = await requireUser();
   const sp = await searchParams;
   const cycles = await db.cycle.findMany({ where: { kind: "REPORT" }, orderBy: [{ periodStart: "desc" }] });
-  const cycle = cycles.find((c) => c.id === sp.cycle) ?? cycles.find((c) => c.status === "OPEN") ?? cycles[0];
+  // a finished period you still owe a report for comes first (e.g. Q4, while Q1 is already open)
+  const now = new Date();
+  let owed: (typeof cycles)[number] | undefined;
+  if (!sp.cycle && user.terms.length) {
+    for (const c of cycles.filter((x) => x.status === "OPEN" && x.periodEnd < now).slice(0, 2)) {
+      const ids = await reportDepartmentIds(user, c);
+      if (ids.length && (await db.deptReport.count({ where: { cycleId: c.id, departmentId: { in: ids }, status: { in: ["SUBMITTED", "APPROVED"] } } })) < ids.length) { owed = c; break; }
+    }
+  }
+  const cycle = cycles.find((c) => c.id === sp.cycle) ?? owed ?? cycles.find((c) => c.status === "OPEN" && c.periodStart <= now) ?? cycles.find((c) => c.status === "OPEN") ?? cycles[0];
   if (!cycle) {
     return (
       <>
@@ -31,13 +40,13 @@ export default async function DeptReports({ searchParams }: { searchParams: Prom
   }
   const [reports, myDepts, allDepts] = await Promise.all([
     db.deptReport.findMany({ where: { cycleId: cycle.id }, include: { department: true, preparedBy: true } }),
-    officerDepartments(user),
+    officerDepartments(user, cycle),
     db.department.findMany({ where: { isActive: true }, orderBy: { name: "asc" } }),
   ]);
   const byDept = new Map(reports.map((r) => [r.departmentId, r]));
   const waiting = [];
-  for (const r of reports) if (r.status === "SUBMITTED" && (await approverIds(r.departmentId, r.preparedById)).includes(user.id)) waiting.push(r);
-  const visible = seesAllPlanning(user) ? allDepts : allDepts.filter((d) => user.departmentIds.includes(d.id) || user.elderDepartmentIds.includes(d.id));
+  for (const r of reports) if (r.status === "SUBMITTED" && (await approverIds(r.departmentId, r.preparedById, cycle)).includes(user.id)) waiting.push(r);
+  const visible = seesAllPlanning(user) ? allDepts : allDepts.filter((d) => myPlanningDepartments(user).includes(d.id));
   const submitted = reports.filter((r) => r.submittedAt).length;
 
   return (

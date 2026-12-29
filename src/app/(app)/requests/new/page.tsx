@@ -4,7 +4,7 @@ import { requireUser } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { requireOrg } from "@/lib/org";
 import { creatableTypesWhere } from "@/lib/access";
-import { departmentsFor, typeInfo } from "@/lib/forms";
+import { departmentsFor, formBudgets, typeInfo } from "@/lib/forms";
 import { maxRequestBytes, maxUploadBytes } from "@/lib/storage";
 import { Empty, PageHeader, TypeIcon } from "@/components/ui";
 import { RequestForm } from "@/components/RequestForm";
@@ -52,7 +52,7 @@ export default async function NewRequest({ searchParams }: { searchParams: Promi
       {departments.length === 0 ? (
         <div className="card"><Empty title="You're not in a department yet">Ask an administrator to add you to one.</Empty></div>
       ) : (
-        <RequestForm type={await typeInfo(chosen.id, org.lineManagerLabel)} departments={departments} preset={await districtPreset(departments, district, presetAmount)} everyDepartment={await allDepartments()} people={await formPeople()} titleOptions={await titleOptions(chosen.category)} me={user.name} currency={org.currency} thresholds={{ voucherLimit: org.voucherLimit, sdaThreshold: org.sdaThreshold }} maxFileMb={maxUploadBytes() / 1024 / 1024} maxTotalMb={maxRequestBytes() / 1024 / 1024} />
+        <RequestForm type={await typeInfo(chosen.id, org.lineManagerLabel)} departments={departments} preset={await districtPreset(departments, district, presetAmount)} everyDepartment={await allDepartments()} people={await formPeople()} titleOptions={await titleOptions(chosen.category)} me={user.name} currency={org.currency} budgets={chosen.category === "EXPENSE" ? await formBudgets(departments) : undefined} maxFileMb={maxUploadBytes() / 1024 / 1024} maxTotalMb={maxRequestBytes() / 1024 / 1024} />
       )}
     </>
   );

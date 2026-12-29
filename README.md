@@ -119,7 +119,9 @@ Commit the new folder in `prisma/migrations`, and the next deploy applies it. Lo
   departments they oversee. Oversight roles (Pastor, First Elder, Treasurer, Auditor, Admin) see everything.
 - **Officers change every year**: memberships are time-bound terms. Move people between departments
   one at a time, or use **Church year** to review every department at once: keep, change office, move,
-  end term, and reassign each Elder in Charge. Past terms stay in the history. If a request is stuck
+  end term, and reassign each Elder in Charge. Set **New officers start on** ahead of time: until that date the current
+  officers stay in office, and the new ones can only prepare the coming year's budget and programmes. Afterwards the
+  outgoing officers can still finish reports for the period they served (for 180 days), approved by the elder of that time. Past terms stay in the history. If a request is stuck
   with someone who left office, an admin can **re-route** its current step.
 - If a step resolves to nobody (e.g. no Elder in Charge set), administrators receive it so nothing stalls. No notice is shown on the request.
   A requester who holds the office for a step skips it, so nobody approves their own request.
@@ -130,16 +132,18 @@ Expenses print the church's own paper forms, filled in and signed. Each form get
 
 | Amount | Forms |
 |---|---|
-| below GH₵100 | Payment Voucher + Honour Certificate |
-| GH₵100 to GH₵4,999.99 | Expense Request Form + Honour Certificate |
-| GH₵5,000 and above | Expense Request Form + SDA Payment Voucher |
+| below GH₵100 | Payment Voucher if the payment needs a receipt, otherwise Honour Certificate |
+| GH₵100 and above | Expense Request Form, plus the SDA Payment Voucher if the payment needs a receipt, otherwise the Honour Certificate |
+
+The treasurer answers "Does this payment need a receipt?" when recording the payment, so the voucher or
+certificate exists from then on. Correcting the answer later swaps the form.
 
 - Both limits and the letterhead lines are set in **Church settings**.
-- The REQ NO is the request's reference. Voucher numbers (`PV-`, `SDA-`) and certificate numbers (`HC-`) are issued when the request is fully approved, each in its own unbroken sequence.
+- The REQ NO is the request's reference. Voucher numbers (`PV-`, `SDA-`) and certificate numbers (`HC-`) are issued when the payment is recorded (certificates when the money is confirmed as received), each in its own unbroken sequence.
 - **Expense route**:
   1. Elder in Charge.
   2. Pastor or First Elder.
-  3. From GH₵5,000 only: the **Treasurer** enters the payment method, cheque or reference no., paid to and received by. These print on the SDA voucher.
+  3. From GH₵5,000 only: the **Treasurer** enters the payment method, cheque or reference no., paid to and received by. These print on the voucher.
 - Below GH₵5,000 the treasury can still **Record payment** after approval, so the cheque number prints on the forms.
 - **Income route**: the person who records it, then the **Treasurer**, who confirms the amount actually received. The Elder in Charge doesn't approve; they get an email and SMS with the amount received. Any difference from the declared amount is flagged.
 - In **Workflows**, each step can be set to print as a signature line (Elder in Charge, Church Pastor, Treasurer) and to collect payment or receipt details.
@@ -162,10 +166,17 @@ departments that haven't submitted.
 **Budget & Programmes**
 1. Officers (head, assistant, secretary, department treasurer) list programmes (title, date, venue, audience,
    objective) and budget lines, optionally linked to a programme, then submit.
-2. The Elder in Charge approves it or returns it with a comment.
-3. The **Finance Committee** approves, reduces or declines each budget line. The **Programmes Committee**
+2. The **Finance Committee** approves, reduces or declines each budget line. The **Programmes Committee**
    recommends each programme, suggests a new date, or doesn't recommend it. Each committee then completes its review.
-4. When both are done the plan is **final**. Officers and the elder get a summary of requested against approved.
+3. Either committee can **Ask** about an item and return its part to the department. The department changes it or
+   replies, then submits again. The other committee's review, and items already decided, stand.
+4. When both are done the plan is **final**. Officers get a summary of requested against approved.
+5. During the year the Finance Committee can raise or lower a final budget with a reason (**Change this budget**).
+   The original amounts and every change stay on record.
+
+Budget used counts approved expenses from church funds, by the department the money is for. Spending from the
+Auxiliary, Welfare or SSF accounts is a department's own money and is shown separately. The position appears on every
+expense request, and in full under **My department** for officers and elders.
 
 Committees (Admin, then Committees) have a chair and members. Committee members and oversight roles can see every
 department's plans. Plans print with their approved amounts and signatures.
@@ -202,6 +213,15 @@ Existing databases: `npm run db:upgrade-planning` (add `-- --demo` for sample da
   that raced on the same token.
 - Signing out, an admin deactivating a member, or changing your password (which signs out other
   devices) revokes sessions immediately, even before their access token expires.
+- **Forgot password?** on the sign-in page sends a link by email and SMS. It works once, for an hour, and signs out
+  every device. The outbox never shows the link. Members who never finished setup get their invitation again.
+- **Two-step sign-in** (Admin → Two-step sign-in) can be on for everyone or chosen members. They set up an authenticator
+  app once, then enter a code only on devices StewardFlow doesn't know (remembered 90 days). Eight one-time backup codes
+  cover a lost phone, and an admin can reset it from the member's page. Five wrong codes lock it for 15 minutes.
+  Secrets are encrypted with a key derived from `AUTH_SECRET`: **changing `AUTH_SECRET` means everyone sets up again**.
+  If the only administrator is locked out: `node --env-file=.env scripts/reset-two-step.mjs their@email`.
+- **Admin password reset** (member's page): send a reset link, or set a temporary password. It is shown once, lasts 3 days
+  and only lets the member choose their own.
 - **My profile → Signed-in devices** lists sessions and can sign them out.
 - Deep links survive sign-in: opening a request link from an email or SMS while signed out goes to
   `/login?next=/requests/<id>`, then straight back to that request.
@@ -209,7 +229,7 @@ Existing databases: `npm run db:upgrade-planning` (add `-- --demo` for sample da
 API clients (e.g. a future mobile app) use the same tokens:
 
 ```http
-POST /api/auth/login     {"email","password"}  -> {accessToken, expiresIn, refreshToken, refreshExpiresIn}
+POST /api/auth/login     {"email","password","code"?}  -> {accessToken, expiresIn, refreshToken, refreshExpiresIn}
 POST /api/auth/refresh   {"refreshToken"}      -> new pair (the old refresh token stops working)
 POST /api/auth/logout    {"refreshToken"}      -> 204
 GET  /api/auth/me        Authorization: Bearer <accessToken>

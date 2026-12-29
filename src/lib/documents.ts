@@ -1,14 +1,13 @@
 /**
- * Which paper forms an expense produces, based on its amount.
+ * Which paper forms an expense produces.
  *
- *   amount <  voucherLimit (100)          -> Payment Voucher + Honour Certificate
- *   voucherLimit <= amount < sdaThreshold  -> Expense Request Form + Honour Certificate
- *   amount >= sdaThreshold (5000)          -> Expense Request Form + SDA voucher
- *                                             (treasurer records the payment first)
+ *   Expense Request Form   from submission, for expenses of voucherLimit (100) and above
+ *   Pay voucher            when the treasurer says the payment needs a receipt
+ *                          (the SDA voucher; the small Payment Voucher under voucherLimit)
+ *   Honour Certificate     when it doesn't need a receipt
  *
- * The request form exists from the moment of submission and vouchers from approval. The Honour
- * Certificate only exists once someone in the department confirms they received the money; at
- * the SDA level the same person is filled in on the SDA voucher.
+ * The treasurer decides while recording the payment, so the voucher or certificate only exists from
+ * then on. Whoever confirms receiving the money is filled in on it; the certificate also waits for that.
  */
 export type DocKind = "REQ" | "VOUCHER" | "HONOUR" | "SDA";
 
@@ -21,24 +20,21 @@ export const DOC_INFO: Record<DocKind, { title: string; short: string; prefix: s
 
 export type Thresholds = { voucherLimit: number; sdaThreshold: number };
 
-/** The forms that go with an expense of this amount */
-export function documentSet(amount: number, t: Thresholds): DocKind[] {
-  if (amount >= t.sdaThreshold) return ["REQ", "SDA"];
-  if (amount >= t.voucherLimit) return ["REQ", "HONOUR"];
-  return ["VOUCHER", "HONOUR"];
+/** The forms that go with an expense; needsReceipt is null until the treasurer records the payment */
+export function documentSet(amount: number, needsReceipt: boolean | null, t: Thresholds): DocKind[] {
+  const small = amount < t.voucherLimit;
+  const request: DocKind[] = small ? [] : ["REQ"];
+  if (needsReceipt == null) return request;
+  return [...request, needsReceipt ? (small ? "VOUCHER" : "SDA") : "HONOUR"];
 }
 
-export function documentsFor(category: string, amount: number, t: Thresholds): DocKind[] {
-  return category === "EXPENSE" ? documentSet(amount, t) : [];
-}
-
-/** Forms already issued on a request (fixed at approval), else what its amount calls for */
+/** Forms already issued on a request (fixed once paid), else what is known so far */
 export function requestDocs(
-  r: { docKind: string | null; amount: number; type: { category: string } },
+  r: { docKind: string | null; amount: number; needsReceipt: boolean | null; type: { category: string } },
   t: Thresholds,
 ): DocKind[] {
   if (r.docKind) return r.docKind.split(",").filter((k): k is DocKind => k in DOC_INFO);
-  return documentsFor(r.type.category, r.amount, t);
+  return r.type.category === "EXPENSE" ? documentSet(r.amount, r.needsReceipt, t) : [];
 }
 
 type AckState = { ackDueAt: Date | null; ackAt: Date | null; settledAt: Date | null; certNo: string | null };
@@ -59,13 +55,6 @@ export function docNumber(kind: DocKind, r: { refNo: string; docNo: string | nul
   if (kind === "REQ") return r.refNo;
   if (kind === "HONOUR") return r.certNo;
   return r.docNo;
-}
-
-/** Plain-English reason for the forms, e.g. "Under GH₵100" */
-export function bandLabel(amount: number, t: Thresholds, fmt: (n: number) => string) {
-  if (amount >= t.sdaThreshold) return `${fmt(t.sdaThreshold)} and above`;
-  if (amount >= t.voucherLimit) return `${fmt(t.voucherLimit)} to under ${fmt(t.sdaThreshold)}`;
-  return `Under ${fmt(t.voucherLimit)}`;
 }
 
 /* ------------------------------------------------------------------ */

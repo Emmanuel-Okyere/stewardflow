@@ -205,8 +205,8 @@ export async function auditChecks(rows: AuditRequest[], f: AuditFilters, t: Thre
       .map((r) => ({ id: r.id, ref: r.refNo, note: `declared ${money(r.amount)}, received ${money(r.settleAmount!)} (${r.settleAmount! > r.amount ? "+" : "−"}${money(Math.abs(r.settleAmount! - r.amount))})` })),
   );
   add(
-    { key: "no-docs", title: "Approved expenses with no supporting documents", why: "No receipt, invoice or quotation was attached.", level: "medium" },
-    rows.filter((r) => r.type.category === "EXPENSE" && r.status === "APPROVED" && r.attachments.length === 0)
+    { key: "no-docs", title: "Approved expenses with no supporting documents", why: "No receipt, invoice or quotation was attached. Payments the treasurer marked as not needing a receipt are left out.", level: "medium" },
+    rows.filter((r) => r.type.category === "EXPENSE" && r.status === "APPROVED" && r.needsReceipt !== false && r.attachments.length === 0)
       .map((r) => ({ id: r.id, ref: r.refNo, note: `${money(r.amount)} · ${r.title}` })),
   );
   add(

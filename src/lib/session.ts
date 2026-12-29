@@ -14,7 +14,7 @@ export const REFRESH_TTL_SECONDS = 30 * 24 * 60 * 60; // 30 days
 const ISSUER = "stewardflow";
 const AUDIENCE = "stewardflow-app";
 
-function secret() {
+export function secret() {
   const s = process.env.AUTH_SECRET;
   if (!s || s.length < 32) {
     if (process.env.NODE_ENV === "production") throw new Error("AUTH_SECRET must be set to at least 32 characters");

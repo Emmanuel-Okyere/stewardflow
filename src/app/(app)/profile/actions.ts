@@ -25,6 +25,10 @@ export async function saveSignature(_: unknown, fd: FormData) {
   return { ok: "Signature saved" };
 }
 
+/** They will be asked for a code again there */
+const forgetOtherDevices = (user: { id: string; sessionId: string }) =>
+  db.trustedDevice.deleteMany({ where: { userId: user.id, familyId: { not: user.sessionId } } });
+
 export async function changePassword(_: unknown, fd: FormData) {
   const user = await requireUser();
   const current = String(fd.get("current") || "");
@@ -34,6 +38,7 @@ export async function changePassword(_: unknown, fd: FormData) {
   if (!user.passwordHash || !(await bcrypt.compare(current, user.passwordHash))) return { error: "Current password is incorrect" };
   await db.user.update({ where: { id: user.id }, data: { passwordHash: await bcrypt.hash(next, 10) } });
   await revokeAllForUser(user.id, "password changed", user.sessionId);
+  await forgetOtherDevices(user);
   await notify([{
     userId: user.id,
     kind: "security",
@@ -70,12 +75,16 @@ export async function revokeSession(fd: FormData) {
   const user = await requireUser();
   const familyId = String(fd.get("familyId") || "");
   const owned = await db.refreshToken.findFirst({ where: { familyId, userId: user.id } });
-  if (owned) await revokeFamily(familyId, "signed out from profile");
+  if (owned) {
+    await revokeFamily(familyId, "signed out from profile");
+    await db.trustedDevice.deleteMany({ where: { userId: user.id, familyId } });
+  }
   revalidatePath("/profile");
 }
 
 export async function revokeOtherSessions() {
   const user = await requireUser();
   await revokeAllForUser(user.id, "signed out everywhere else", user.sessionId);
+  await forgetOtherDevices(user);
   revalidatePath("/profile");
 }

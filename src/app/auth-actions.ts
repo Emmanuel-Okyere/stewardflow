@@ -1,24 +1,17 @@
 "use server";
 import bcrypt from "bcryptjs";
-import { cookies, headers } from "next/headers";
+import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { db } from "@/lib/db";
 import { safeNext } from "@/lib/auth";
-import { ACCESS_COOKIE, REFRESH_COOKIE, cookieOptions } from "@/lib/session";
-import { issueTokens, revokeByRefreshToken } from "@/lib/tokens";
+import { ACCESS_COOKIE, REFRESH_COOKIE } from "@/lib/session";
+import { revokeAllForUser, revokeByRefreshToken } from "@/lib/tokens";
+import { after } from "next/server";
+import { queueNotices } from "@/lib/notify";
+import { sendInvite } from "@/lib/invite";
+import { continueSignIn } from "@/lib/signin";
+import { resetToken, resetUser, sendResetLink } from "@/lib/reset";
 import { decodeDataUrl, newKey, putFile } from "@/lib/storage";
-
-/** Issues an access + refresh token pair and stores both as httpOnly cookies */
-async function startSession(userId: string) {
-  const h = await headers();
-  const pair = await issueTokens(userId, {
-    userAgent: h.get("user-agent"),
-    ip: h.get("x-forwarded-for")?.split(",")[0]?.trim() ?? null,
-  });
-  const jar = await cookies();
-  jar.set(ACCESS_COOKIE, pair.accessToken, cookieOptions(pair.accessTokenExpiresIn));
-  jar.set(REFRESH_COOKIE, pair.refreshToken!, cookieOptions(pair.refreshTokenExpiresIn));
-}
 
 export async function login(_: unknown, fd: FormData) {
   const email = String(fd.get("email") || "").trim().toLowerCase();
@@ -26,8 +19,11 @@ export async function login(_: unknown, fd: FormData) {
   const user = await db.user.findUnique({ where: { email } });
   if (!user?.passwordHash || !user.isActive || !(await bcrypt.compare(password, user.passwordHash)))
     return { error: "Email or password is incorrect" };
-  await startSession(user.id);
-  redirect(safeNext(String(fd.get("next") || "")) ?? "/dashboard");
+  if (user.tempPasswordUntil) {
+    if (user.tempPasswordUntil < new Date()) return { error: "This temporary password has expired. Ask your administrator for a new one." };
+    redirect(`/reset/${resetToken(user)}`); // it is only good for choosing their own
+  }
+  return continueSignIn(user, safeNext(String(fd.get("next") || "")));
 }
 
 export async function logout() {
@@ -64,8 +60,7 @@ export async function setupChurch(_: unknown, fd: FormData) {
       roles: { create: { roleId: admin.id } },
     },
   });
-  await startSession(user.id);
-  redirect("/profile?welcome=1#signature");
+  return continueSignIn(user, "/profile?welcome=1#signature");
 }
 
 /** Invited member sets their password and signature */
@@ -82,7 +77,7 @@ export async function completeOnboarding(_: unknown, fd: FormData) {
 
   const img = decodeDataUrl(signature);
   const key = await putFile(newKey(`signatures/${user.id}`, `sig${img.ext}`), img.data, img.contentType);
-  await db.user.update({
+  const ready = await db.user.update({
     where: { id: user.id },
     data: {
       passwordHash: await bcrypt.hash(password, 10),
@@ -92,6 +87,59 @@ export async function completeOnboarding(_: unknown, fd: FormData) {
       inviteExpires: null,
     },
   });
-  await startSession(user.id);
-  redirect("/dashboard");
+  return continueSignIn(ready);
+}
+
+/** Forgot password: the answer is the same whether or not the account exists, so it can't be used to look people up */
+export async function requestReset(_: unknown, fd: FormData): Promise<{ error?: string; sent?: string } | null> {
+  const email = String(fd.get("email") || "").trim().toLowerCase();
+  if (!/^\S+@\S+\.\S+$/.test(email)) return { error: "Enter a valid email" };
+  after(() => sendReset(email).catch((e) => console.error("reset", e)));
+  return { sent: email };
+}
+
+async function sendReset(email: string) {
+  const u = await db.user.findUnique({ where: { email } });
+  if (!u?.isActive) return;
+  // One a minute and three an hour, so nobody can flood a member with messages
+  const recent = await db.emailLog.findMany({
+    where: { userId: u.id, kind: { in: ["reset", "invite"] }, createdAt: { gt: new Date(Date.now() - 3600_000) } },
+    select: { channel: true, createdAt: true },
+  });
+  const perChannel = Math.max(0, ...["email", "sms"].map((c) => recent.filter((r) => r.channel === c).length));
+  if (perChannel >= 3 || recent.some((r) => r.createdAt.getTime() > Date.now() - 60_000)) return;
+  if (!u.passwordHash) {
+    // Invited but never set up: they need the setup link, not a reset
+    if (u.inviteToken) await sendInvite(u.id);
+    return;
+  }
+  await sendResetLink(u);
+}
+
+export async function resetPassword(_: unknown, fd: FormData): Promise<{ error?: string } | null> {
+  const password = String(fd.get("password") || "");
+  const user = await resetUser(String(fd.get("token") || ""));
+  if (!user) return { error: "This link has expired or was already used. Ask for a new one from the sign-in page." };
+  if (password.length < 8) return { error: "Choose a password with at least 8 characters." };
+  if (password !== String(fd.get("confirm") || "")) return { error: "The passwords don't match." };
+  if (await bcrypt.compare(password, user.passwordHash)) return { error: "Choose a password that's different from the old one." };
+  const passwordHash = await bcrypt.hash(password, 10);
+  // Only while the old password is still in place, so one link can't be used twice at the same moment
+  const saved = await db.user.updateMany({
+    where: { id: user.id, isActive: true, passwordHash: user.passwordHash },
+    data: { passwordHash, tempPasswordUntil: null },
+  });
+  if (!saved.count) return { error: "This link has expired or was already used. Ask for a new one from the sign-in page." };
+  await revokeAllForUser(user.id, "password reset");
+  await db.trustedDevice.deleteMany({ where: { userId: user.id } });
+  queueNotices([
+    {
+      userId: user.id,
+      kind: "security",
+      subject: "Your password was changed",
+      sms: "Your StewardFlow password was just reset and all devices were signed out. If this wasn't you, contact your church administrator.",
+      html: `<p>Your StewardFlow password was just reset and all your devices were signed out.</p><p>If this wasn't you, contact your church administrator straight away.</p>`,
+    },
+  ]);
+  return continueSignIn({ id: user.id, passwordHash, twoStep: user.twoStep });
 }

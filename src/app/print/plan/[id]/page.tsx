@@ -8,7 +8,7 @@ import { PaperShell, SignOff } from "@/components/forms/PaperShell";
 
 export const metadata = { title: "Budget & Programmes" };
 
-const REC: Record<string, string> = { PENDING: "—", RECOMMENDED: "Recommended", RESCHEDULED: "Move date", NOT_RECOMMENDED: "Not recommended" };
+const REC: Record<string, string> = { PENDING: "—", QUERY: "Query", RECOMMENDED: "Recommended", RESCHEDULED: "Move date", NOT_RECOMMENDED: "Not recommended" };
 
 export default async function PrintPlan({ params }: { params: Promise<{ id: string }> }) {
   const user = await requireUser();

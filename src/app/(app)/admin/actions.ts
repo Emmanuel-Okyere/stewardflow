@@ -4,12 +4,12 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { db } from "@/lib/db";
 import { requireAdmin } from "@/lib/auth";
-import { appUrl, button, esc } from "@/lib/mail";
-import { notify, retryOutbox } from "@/lib/notify";
+import { retryOutbox } from "@/lib/notify";
 import { toE164 } from "@/lib/phone";
 import { decodeDataUrl, newKey, putFile } from "@/lib/storage";
 import { APPROVER_KINDS, plural, POSITIONS } from "@/lib/format";
 import { getOrg } from "@/lib/org";
+import { sendInvite } from "@/lib/invite";
 import { revokeAllForUser } from "@/lib/tokens";
 
 type R = { error?: string; ok?: string } | null;
@@ -17,29 +17,6 @@ const s = (fd: FormData, k: string) => String(fd.get(k) ?? "").trim();
 const done = (p = "/admin") => revalidatePath(p, "layout");
 
 /* ----------------------------- Members ----------------------------- */
-
-async function sendInvite(userId: string) {
-  const token = crypto.randomBytes(24).toString("base64url");
-  const u = await db.user.update({
-    where: { id: userId },
-    data: { inviteToken: token, inviteExpires: new Date(Date.now() + 14 * 86400_000) },
-  });
-  const org = await getOrg();
-  const link = appUrl(`/onboard/${token}`);
-  await notify([
-    {
-      userId: u.id,
-      kind: "invite",
-      subject: `You're invited to ${org?.name ?? "StewardFlow"}`,
-      sms: `Hello ${u.name.split(" ")[0]}, you've been added to StewardFlow. Set your password and signature here (valid 14 days): ${link}`,
-      html: `<p>Hello ${esc(u.name)},</p>
-<p>You have been added to <b>${esc(org?.name ?? "your church")}</b> on StewardFlow, where we raise and approve requisitions, income records and other requests.</p>
-<p>Set your password and add your signature to get started. The link is valid for 14 days.</p>
-<p style="margin-top:24px">${button(link, "Set up my account")}</p>`,
-    },
-  ]);
-  return token;
-}
 
 export async function createMember(_: R, fd: FormData): Promise<R> {
   await requireAdmin();
@@ -59,6 +36,7 @@ export async function createMember(_: R, fd: FormData): Promise<R> {
       phone,
       title: s(fd, "title") || null,
       reportsToId: s(fd, "reportsToId") || null,
+      twoStep: org?.twoStepNew ?? false,
       roles: { create: roleIds.map((roleId) => ({ roleId })) },
       memberships: departmentId ? { create: { departmentId, position } } : undefined,
     },
@@ -149,29 +127,57 @@ export async function moveMembership(fd: FormData) {
   done();
 }
 
-/** Church-year rotation: apply keep / end / move decisions for many memberships at once */
+/**
+ * Church-year rotation: keep / end / move decisions for many memberships at once, from a start date.
+ * With a date ahead, everyone in office stays until then and those appointed wait as incoming (see lib/handover).
+ */
 export async function applyChurchYear(_: R, fd: FormData): Promise<R> {
   await requireAdmin();
+  const from = s(fd, "startsOn");
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(from) || isNaN(+new Date(from))) return { error: "Choose the date the new officers start" };
+  const start = new Date(`${from}T00:00:00Z`);
+  const now = new Date();
+  const later = start > now;
+  const when = later ? start : now;
   const memberships = await db.membership.findMany({ where: { isActive: true } });
   let ended = 0, moved = 0, changed = 0, added = 0;
-  const now = new Date();
   await db.$transaction(async (tx) => {
+    // appointments already waiting: removed, or moved to the new date
+    const cancel = fd.getAll("cancelIncoming").map(String);
+    if (cancel.length) await tx.membership.deleteMany({ where: { id: { in: cancel }, incoming: true } });
+    if (later) await tx.membership.updateMany({ where: { incoming: true }, data: { startDate: start } });
+
+    const appoint = async (userId: string, departmentId: string, position: string) => {
+      if (!later) {
+        await tx.membership.deleteMany({ where: { userId, departmentId, incoming: true } });
+        return tx.membership.create({ data: { userId, departmentId, position, startDate: now } });
+      }
+      const waiting = await tx.membership.findFirst({ where: { userId, departmentId, incoming: true } });
+      return waiting
+        ? tx.membership.update({ where: { id: waiting.id }, data: { position, startDate: start } })
+        : tx.membership.create({ data: { userId, departmentId, position, startDate: start, isActive: false, incoming: true } });
+    };
+    const leave = (id: string) => tx.membership.update({ where: { id }, data: later ? { endDate: start } : { isActive: false, endDate: now } });
+
     for (const m of memberships) {
       const act = s(fd, `act_${m.id}`);
+      if (!act) continue;
       const pos = s(fd, `pos_${m.id}`) || m.position;
       if (act === "end") {
-        await tx.membership.update({ where: { id: m.id }, data: { isActive: false, endDate: now } });
-        ended++;
+        if (m.endDate && !later) continue; // already due to leave; an immediate change to others doesn't bring it forward
+        await leave(m.id);
+        if (!m.endDate) ended++;
       } else if (act.startsWith("move:")) {
-        const to = act.slice(5);
-        await tx.membership.update({ where: { id: m.id }, data: { isActive: false, endDate: now } });
-        await tx.membership.create({ data: { userId: m.userId, departmentId: to, position: pos } });
+        await leave(m.id);
+        await appoint(m.userId, act.slice(5), pos);
         moved++;
       } else if (pos !== m.position) {
         // close the old term and open a new one so the history shows the change of office
-        await tx.membership.update({ where: { id: m.id }, data: { isActive: false, endDate: now } });
-        await tx.membership.create({ data: { userId: m.userId, departmentId: m.departmentId, position: pos } });
+        await leave(m.id);
+        await appoint(m.userId, m.departmentId, pos);
         changed++;
+      } else if (m.endDate) {
+        await tx.membership.update({ where: { id: m.id }, data: { endDate: null } }); // staying after all
       }
     }
     // New people added (or replacing someone whose term ended)
@@ -182,10 +188,10 @@ export async function applyChurchYear(_: R, fd: FormData): Promise<R> {
       const departmentId = m[1]!;
       const position = POSITIONS.includes(s(fd, `add_${departmentId}_${m[2]}_pos`) as never) ? s(fd, `add_${departmentId}_${m[2]}_pos`) : "MEMBER";
       const existing = await tx.membership.findFirst({ where: { userId, departmentId, isActive: true } });
-      if (existing) {
-        if (existing.position !== position) await tx.membership.update({ where: { id: existing.id }, data: { position } });
-      } else {
-        await tx.membership.create({ data: { userId, departmentId, position } });
+      if (!existing) await appoint(userId, departmentId, position);
+      else if (existing.position !== position) {
+        await leave(existing.id);
+        await appoint(userId, departmentId, position);
       }
       added++;
     }
@@ -193,11 +199,25 @@ export async function applyChurchYear(_: R, fd: FormData): Promise<R> {
     for (const d of depts) {
       if (!fd.has(`elder_${d.id}`)) continue;
       const elder = s(fd, `elder_${d.id}`) || null;
-      if (elder !== d.elderInChargeId) await tx.department.update({ where: { id: d.id }, data: { elderInChargeId: elder } });
+      if (later) {
+        const change = elder !== d.elderInChargeId;
+        if (change || d.nextElderFrom) await tx.department.update({ where: { id: d.id }, data: { nextElderId: change ? elder : null, nextElderFrom: change ? start : null } });
+      } else if (d.nextElderFrom && elder === d.nextElderId) {
+        continue; // already planned for its own date
+      } else if (elder !== d.elderInChargeId || d.nextElderFrom) {
+        await tx.department.update({ where: { id: d.id }, data: { ...elderChange(d, elder, when), nextElderId: null, nextElderFrom: null } });
+      }
     }
   }, { maxWait: 10_000, timeout: 60_000 }); // many small writes; allow for a slow database connection
   done();
-  return { ok: `Church year applied: ${added} added, ${moved} moved, ${ended} ended, ${plural(changed, "change", "changes")} of office.` };
+  const what = `${added} added, ${moved} moved, ${ended} ended, ${plural(changed, "change", "changes")} of office`;
+  return { ok: later ? `Saved for ${start.toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" })}: ${what}. Until then everyone keeps their current office.` : `Church year applied: ${what}.` };
+}
+
+/** A new Elder in Charge, remembering the last one so they can approve reports from their time */
+function elderChange(d: { elderInChargeId: string | null }, elder: string | null, when: Date) {
+  if (elder === d.elderInChargeId) return {};
+  return { elderInChargeId: elder, ...(d.elderInChargeId ? { formerElderId: d.elderInChargeId, formerElderUntil: when } : {}) };
 }
 
 /* --------------------------- Departments --------------------------- */
@@ -218,7 +238,10 @@ export async function saveDepartment(_: R, fd: FormData): Promise<R> {
   if (!data.name || !data.code) return { error: "Name and code are required" };
   const clash = await db.department.findFirst({ where: { OR: [{ name: data.name }, { code: data.code }], id: id ? { not: id } : undefined } });
   if (clash) return { error: "A department with that name or code already exists" };
-  if (id) await db.department.update({ where: { id }, data });
+  if (id) {
+    const before = await db.department.findUniqueOrThrow({ where: { id }, select: { elderInChargeId: true } });
+    await db.department.update({ where: { id }, data: { ...data, ...elderChange(before, data.elderInChargeId, new Date()) } });
+  }
   else {
     const d = await db.department.create({ data });
     done();
@@ -370,9 +393,7 @@ export async function saveSettings(_: R, fd: FormData): Promise<R> {
   await requireAdmin();
   const voucherLimit = Number(s(fd, "voucherLimit") || 100);
   const sdaThreshold = Number(s(fd, "sdaThreshold") || 5000);
-  if (!(voucherLimit > 0) || !(sdaThreshold > voucherLimit)) return { error: "The SDA threshold must be higher than the voucher limit" };
-  const receiptPrompt = Number(s(fd, "receiptPrompt") || 3000);
-  if (!(receiptPrompt > 0)) return { error: "Enter the amount from which receipts are asked for" };
+  if (!(voucherLimit > 0) || !(sdaThreshold > voucherLimit)) return { error: "The second amount must be higher than the small expenses limit" };
   const before = await getOrg();
   const logo = fd.get("logo");
   let logoKey: string | undefined;
@@ -395,7 +416,6 @@ export async function saveSettings(_: R, fd: FormData): Promise<R> {
       letterhead: s(fd, "letterhead") || null,
       voucherLimit,
       sdaThreshold,
-      receiptPrompt,
       ...(logoKey ? { logoKey } : {}),
     },
   });

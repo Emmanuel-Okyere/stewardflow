@@ -224,10 +224,10 @@ ${req.type.hasAmount ? `<tr><td style="padding:4px 12px 4px 0;color:#6b7280">Amo
   }
 
   // No steps left – the request is complete
-  const org = await tx.organization.findUnique({ where: { id: "org" } });
-  const issued = req.type.category === "EXPENSE"
-    ? await issueDocNumbers(tx, req.amount, { voucherLimit: org?.voucherLimit ?? 100, sdaThreshold: org?.sdaThreshold ?? 5000 })
-    : { docKind: null, docNo: null, summary: "" };
+  // paid on the way through: the treasurer has already said whether it needs a receipt
+  const issued = req.type.category === "EXPENSE" && req.settledAt && req.needsReceipt != null
+    ? await issueDocs(tx, req, req.needsReceipt)
+    : { docKind: req.docKind, docNo: req.docNo, summary: "" };
   await tx.request.update({
     where: { id: requestId },
     data: { status: "APPROVED", currentStep: null, completedAt: new Date(), docKind: issued.docKind, docNo: issued.docNo },
@@ -282,18 +282,23 @@ ${diff ? `<p style="color:#b45309">The amount declared was ${money(req.amount, r
   }
 }
 
-/** Numbers the voucher an approved expense needs (PV-/SDA-). The HC- certificate is numbered when receipt is confirmed. */
-export async function issueDocNumbers(tx: Tx, amount: number, t: Thresholds) {
-  const kinds = documentSet(amount, t);
-  let docNo: string | null = null;
-  const parts: string[] = [];
-  for (const k of kinds) {
-    if (k === "REQ" || k === "HONOUR") continue;
-    const no = await nextRefNo(tx, DOC_INFO[k].prefix);
-    docNo = no;
-    parts.push(`${DOC_INFO[k].title} ${no}`);
-  }
-  return { docKind: kinds.join(","), docNo, summary: parts.join(" and ") };
+/**
+ * Settles which forms a paid expense gets: a pay voucher (PV-/SDA-) when it needs a receipt, otherwise the
+ * Honour Certificate (HC-, numbered when receipt of the money is confirmed). Numbers already given are kept.
+ */
+async function issueDocs(tx: Tx, r: { amount: number; docNo: string | null }, needsReceipt: boolean) {
+  const org = await tx.organization.findUnique({ where: { id: "org" } });
+  const kinds = documentSet(r.amount, needsReceipt, { voucherLimit: org?.voucherLimit ?? 100, sdaThreshold: org?.sdaThreshold ?? 5000 });
+  const voucher = kinds.find((k) => k === "VOUCHER" || k === "SDA");
+  const isNew = !!voucher && !r.docNo?.startsWith(`${DOC_INFO[voucher].prefix}-`);
+  const docNo = isNew ? await nextRefNo(tx, DOC_INFO[voucher].prefix) : r.docNo;
+  return { docKind: kinds.join(","), docNo, summary: isNew ? `${DOC_INFO[voucher].title} ${docNo}` : "" };
+}
+
+/** The treasurer's answer to "Does this payment need a receipt?" */
+function receiptAnswer(s: Settlement | undefined) {
+  if (typeof s?.needsReceipt !== "boolean") throw new Error("Say whether this payment needs a receipt");
+  return s.needsReceipt;
 }
 
 /* ------------------------------------------------------------------ */
@@ -309,6 +314,8 @@ export type Settlement = {
   party?: string | null;
   paidTo?: string | null;
   accountId?: string | null;
+  /** expense: yes = pay voucher, no = Honour Certificate */
+  needsReceipt?: boolean | null;
   /** the payment spread across accounts: amount empty on a single row = the whole amount */
   splits?: { accountId: string; amount: number | null }[];
 };
@@ -425,8 +432,9 @@ export async function actOnRequest(
       const data = settlementData(req.type.category, settlement, req.amount, userId);
       const { settleAccountId, accountName, splits } = await settlementAccount(tx, req.type.category, settlement, data.settleAmount, req.currency);
       // income recorded without a "Date received": take the day the treasury says the money came in
+      const receipt = req.type.category === "EXPENSE" ? { needsReceipt: receiptAnswer(settlement) } : {};
       const fillReceived = req.type.category === "INCOME" && !req.neededBy ? { neededBy: data.settleDate } : {};
-      await tx.request.update({ where: { id: requestId }, data: { ...data, settleAccountId, ...fillReceived } });
+      await tx.request.update({ where: { id: requestId }, data: { ...data, settleAccountId, ...receipt, ...fillReceived } });
       await saveSplits(tx, requestId, splits);
       const diff = req.type.category === "INCOME" && Math.abs(data.settleAmount - req.amount) >= 0.01;
       await tx.activity.create({
@@ -581,10 +589,12 @@ export async function recordPayment(requestId: string, userId: string, settlemen
     if (req.settledAt) throw new Error("Payment has already been recorded");
     const data = settlementData("EXPENSE", settlement, req.amount, userId);
     const { settleAccountId, accountName, splits } = await settlementAccount(tx, "EXPENSE", settlement, data.settleAmount, req.currency);
-    await tx.request.update({ where: { id: requestId }, data: { ...data, settleAccountId } });
+    const needsReceipt = receiptAnswer(settlement);
+    const { docKind, docNo, summary } = await issueDocs(tx, req, needsReceipt);
+    await tx.request.update({ where: { id: requestId }, data: { ...data, settleAccountId, needsReceipt, docKind, docNo } });
     await saveSplits(tx, requestId, splits);
     await tx.activity.create({
-      data: { requestId, userId, action: "EDITED", note: `Payment recorded: ${data.settleMethod}${data.settleRef ? ` ${data.settleRef}` : ""}${accountName ? ` from ${accountName}` : ""}` },
+      data: { requestId, userId, action: "EDITED", note: `Payment recorded: ${data.settleMethod}${data.settleRef ? ` ${data.settleRef}` : ""}${accountName ? ` from ${accountName}` : ""}${summary ? ` · ${summary} issued` : ""}` },
     });
     await askForAck(tx, requestId, mails);
   }, TX);
@@ -622,6 +632,20 @@ export async function editPayment(requestId: string, userId: string, settlement:
       [category === "INCOME" ? "Handed in by" : "Received by", req.settleParty ?? "—", data.settleParty ?? "—"],
       ...(category === "INCOME" ? ([["Amount received", money(req.settleAmount ?? req.amount, req.currency), money(data.settleAmount, req.currency)]] as [string, string, string][]) : []),
     ];
+    // changing the receipt answer swaps the pay voucher and the Honour Certificate
+    const hadReceipt = req.needsReceipt ?? (req.docKind ? !req.docKind.split(",").includes("HONOUR") : null);
+    const now = category === "INCOME" ? null : settlement.needsReceipt ?? hadReceipt;
+    const yn = (v: boolean | null) => (v == null ? "—" : v ? "Yes (pay voucher)" : "No (Honour Certificate)");
+    if (category !== "INCOME") fields.push(["Needs a receipt", yn(hadReceipt), yn(now)]);
+    const forms: { needsReceipt?: boolean; docKind?: string; docNo?: string | null; certNo?: string } = {};
+    if (now != null && now !== hadReceipt) {
+      forms.needsReceipt = now;
+      if (req.status === "APPROVED") {
+        const { docKind, docNo } = await issueDocs(tx, req, now);
+        Object.assign(forms, { docKind, docNo });
+        if (!now && req.ackAt && !req.certNo) forms.certNo = await nextRefNo(tx, DOC_INFO.HONOUR.prefix);
+      }
+    }
     const changes = fields.filter(([, was, now]) => was !== now);
     if (!changes.length) throw new Error("Nothing was changed");
 
@@ -631,7 +655,7 @@ export async function editPayment(requestId: string, userId: string, settlement:
     // income: "Date received" follows the receipt date when it was blank or had been filled from it
     const sameDay = (a: Date | null, b: Date | null) => !!a && !!b && d(a) === d(b);
     const syncReceived = category === "INCOME" && (!req.neededBy || sameDay(req.neededBy, req.settleDate)) ? { neededBy: data.settleDate } : {};
-    await tx.request.update({ where: { id: requestId }, data: { ...rest, settleAccountId, ...syncReceived } });
+    await tx.request.update({ where: { id: requestId }, data: { ...rest, settleAccountId, ...syncReceived, ...forms } });
     await saveSplits(tx, requestId, splits);
     await tx.activity.create({
       data: {

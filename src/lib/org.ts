@@ -23,6 +23,7 @@ export async function requireOrg() {
       voucherLimit: 100,
       sdaThreshold: 5000,
       receiptPrompt: 3000,
+      twoStepNew: false,
       createdAt: new Date(),
       updatedAt: new Date(),
     }

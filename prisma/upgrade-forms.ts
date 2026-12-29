@@ -9,7 +9,7 @@
 import { db } from "../src/lib/db";
 import { expenseSteps, incomeSteps } from "../src/lib/defaults";
 import { actOnRequest, nextRefNo, recordView, rerouteToCurrentWorkflow, submitRequest } from "../src/lib/workflow";
-import { DOC_INFO, documentSet } from "../src/lib/documents";
+import { DOC_INFO, type DocKind } from "../src/lib/documents";
 
 async function main() {
   const org = await db.organization.findUniqueOrThrow({ where: { id: "org" } });
@@ -46,7 +46,8 @@ async function main() {
   for (const r of approved) {
     if (r.docKind?.includes(",")) continue; // already in the current format
     await db.$transaction(async (tx) => {
-      const kinds = documentSet(r.amount, t);
+      // the rule in force when these were issued went by amount alone
+      const kinds: DocKind[] = r.amount >= t.sdaThreshold ? ["REQ", "SDA"] : r.amount >= t.voucherLimit ? ["REQ", "HONOUR"] : ["VOUCHER", "HONOUR"];
       let docNo: string | null = null;
       let certNo: string | null = null;
       for (const k of kinds) {

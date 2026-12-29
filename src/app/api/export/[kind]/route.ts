@@ -29,7 +29,7 @@ export async function GET(req: Request, { params }: { params: Promise<{ kind: st
   } else if (kind === "departments") {
     const a = await yearAnalytics(year);
     rows = [["Department", "Approved budget", "Spent", "Used %", "Income"]];
-    for (const r of a.rows) rows.push([r.dept.name, r.budget, r.spent, r.budget ? Math.round((r.spent / r.budget) * 100) : "", r.income]);
+    for (const r of a.rows) rows.push([r.dept.name, r.budget, r.spent, r.budget ? Math.round((r.used / r.budget) * 100) : "", r.income]);
   } else if (kind === "budget") {
     const lines = await db.planBudgetLine.findMany({
       where: { plan: { cycle: { year } } },

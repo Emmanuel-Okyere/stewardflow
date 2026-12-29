@@ -1,3 +1,4 @@
+import { redirect } from "next/navigation";
 import { requireUser } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { requireOrg } from "@/lib/org";
@@ -11,6 +12,7 @@ import { logout } from "../auth-actions";
 
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
   const user = await requireUser();
+  if (user.twoStep && !user.twoStepReady) redirect("/two-step"); // turned on for them: set up the app first
   const [org, requestCount, planningItems, ackCount] = await Promise.all([
     requireOrg(),
     db.requestApproval.count({ where: myQueueWhere(user.id) }),
@@ -29,6 +31,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
         canViewReports: user.canViewReports,
         canAudit: user.canAudit,
         canFinance: user.canFinance,
+        hasDepartment: user.officerDepartmentIds.length + user.elderDepartmentIds.length > 0 || user.isAdmin || user.canFinance || user.canAudit,
       }}
       org={{ name: org.name, logoUrl: fileUrl(org.logoKey) }}
       pendingCount={pendingCount}

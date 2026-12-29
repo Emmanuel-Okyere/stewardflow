@@ -6,6 +6,7 @@ import { LoginForm } from "./LoginForm";
 import { InstallButton } from "@/components/InstallApp";
 
 export const metadata = { title: "Sign in" };
+export const dynamic = "force-dynamic"; // checks the database on each visit, never while building
 
 export default async function LoginPage({ searchParams }: { searchParams: Promise<{ next?: string }> }) {
   const org = await db.organization.findUnique({ where: { id: "org" } });

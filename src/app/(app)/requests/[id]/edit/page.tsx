@@ -7,7 +7,7 @@ import { maxRequestBytes, maxUploadBytes } from "@/lib/storage";
 import { PageHeader } from "@/components/ui";
 import { RequestForm } from "@/components/RequestForm";
 import { titleOptions } from "@/lib/request-titles";
-import { allDepartments, formPeople } from "@/lib/forms";
+import { allDepartments, formBudgets, formPeople } from "@/lib/forms";
 
 export const metadata = { title: "Edit request" };
 
@@ -29,7 +29,7 @@ export default async function EditRequest({ params }: { params: Promise<{ id: st
         titleOptions={await titleOptions(r.type.category)}
         me={user.name}
         currency={org.currency}
-        thresholds={{ voucherLimit: org.voucherLimit, sdaThreshold: org.sdaThreshold }}
+        budgets={r.type.category === "EXPENSE" ? await formBudgets(await departmentsFor(user, r.type.category)) : undefined}
         maxFileMb={maxUploadBytes() / 1024 / 1024}
         maxTotalMb={maxRequestBytes() / 1024 / 1024}
         existingAttachments={r._count.attachments}

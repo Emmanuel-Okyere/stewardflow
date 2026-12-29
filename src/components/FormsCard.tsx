@@ -9,7 +9,7 @@ import type { UploadLimits } from "./ReceiptPicker";
 
 type R = {
   id: string; status: string; amount: number; currency: string; payee: string | null;
-  docKind: string | null; docNo: string | null; certNo: string | null; refNo: string;
+  needsReceipt: boolean | null; docKind: string | null; docNo: string | null; certNo: string | null; refNo: string;
   settleMethod: string | null; settleRef: string | null; settleAmount: number | null; settleDate: Date | null; settleParty: string | null;
   settleAccount?: { name: string } | null;
   splits?: { accountId: string; amount: number; account: { name: string } }[];
@@ -21,7 +21,7 @@ type R = {
 /** Which paper forms apply to this request and the treasury's payment/receipt record */
 export function FormsCard({
   r, thresholds, canRecordPayment, settledBy, payeeName, people = [], accounts = [], canEditPayment = false, receipts,
-}: { r: R; thresholds: { voucherLimit: number; sdaThreshold: number }; canRecordPayment: boolean; settledBy?: string | null; payeeName?: string; people?: Person[]; accounts?: Account[]; canEditPayment?: boolean; receipts: { ask: boolean; limits: UploadLimits } }) {
+}: { r: R; thresholds: { voucherLimit: number; sdaThreshold: number }; canRecordPayment: boolean; settledBy?: string | null; payeeName?: string; people?: Person[]; accounts?: Account[]; canEditPayment?: boolean; receipts: { limits: UploadLimits } }) {
   const docs: DocKind[] = requestDocs(r, thresholds);
   const income = r.type.category === "INCOME";
   const fmt = (n: number) => money(n, r.currency);
@@ -55,6 +55,15 @@ export function FormsCard({
                 </Link>
               </li>
             ))}
+            {!income && !r.settledAt && !docs.some((d) => d !== "REQ") && (
+              <li className="flex items-center gap-3 rounded-xl border border-dashed border-line p-3">
+                <span className="grid h-9 w-9 place-items-center rounded-lg bg-canvas text-muted"><Lock size={15} /></span>
+                <span className="min-w-0 flex-1">
+                  <span className="block text-sm font-semibold text-muted">Pay voucher or honour certificate</span>
+                  <span className="block text-xs text-muted">Ready once the payment is recorded</span>
+                </span>
+              </li>
+            )}
           </ul>
         </>
       )}
@@ -105,6 +114,7 @@ export function FormsCard({
               initial={{
                 method: r.settleMethod, ref: r.settleRef, amount: r.settleAmount, party: r.settleParty, accountId: r.settleAccountId ?? null,
                 splits: r.splits?.map((x) => ({ accountId: x.accountId, amount: x.amount })),
+                needsReceipt: r.needsReceipt ?? (r.docKind ? !r.docKind.split(",").includes("HONOUR") : null),
                 date: r.settleDate ? r.settleDate.toISOString().slice(0, 10) : null,
               }}
             />

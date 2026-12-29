@@ -5,23 +5,26 @@ import { requireUser } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { requireOrg } from "@/lib/org";
 import { ago, date, money } from "@/lib/format";
-import { BUDGET_CATEGORIES, canReview, canSeeDepartment, dueInfo, isOfficerOf, lineApproved, planTotals, reviewsAsAdmin } from "@/lib/planning";
+import { BUDGET_CATEGORIES, canPreparePlan, canReview, canSeeDepartment, dueInfo, editableParts, isDecided, lineApproved, planTotals, reviewsAsAdmin, withCommittee } from "@/lib/planning";
+import { deptBudgets } from "@/lib/budget";
 import { PageHeader } from "@/components/ui";
 import { SubmitButton } from "@/components/SubmitButton";
 import { DueChip, PlanStatus } from "@/components/plans/chips";
 import { PlanEditor } from "@/components/plans/PlanEditor";
-import { BudgetLineReview, CompleteReviewButton, ProgrammeReview, ReturnPlan } from "@/components/plans/ReviewControls";
+import { AdjustBudget, BudgetLineReview, CompleteReviewButton, ProgrammeReview, ReturnPlan } from "@/components/plans/ReviewControls";
 import { addPlanComment, approveRemainingLines, recommendRemainingProgrammes } from "../actions";
 
 export const metadata = { title: "Plan" };
 
 const PROG_DECISION: Record<string, { label: string; cls: string }> = {
+  QUERY: { label: "Query", cls: "bg-sky-50 text-sky-700" },
   PENDING: { label: "Awaiting review", cls: "bg-slate-100 text-slate-600" },
   RECOMMENDED: { label: "Recommended", cls: "bg-emerald-50 text-emerald-700" },
   RESCHEDULED: { label: "Move date", cls: "bg-amber-50 text-amber-700" },
   NOT_RECOMMENDED: { label: "Not recommended", cls: "bg-rose-50 text-rose-700" },
 };
 const LINE_DECISION: Record<string, { label: string; cls: string }> = {
+  QUERY: { label: "Query", cls: "bg-sky-50 text-sky-700" },
   PENDING: { label: "Awaiting review", cls: "bg-slate-100 text-slate-600" },
   APPROVED: { label: "Approved", cls: "bg-emerald-50 text-emerald-700" },
   REDUCED: { label: "Reduced", cls: "bg-amber-50 text-amber-700" },
@@ -29,14 +32,24 @@ const LINE_DECISION: Record<string, { label: string; cls: string }> = {
 };
 const NOTE_TEXT: Record<string, string> = {
   CREATED: "started the plan", EDITED: "saved changes", SUBMITTED: "submitted to the committees", APPROVED: "approved (Elder in Charge)",
-  RETURNED: "returned for changes", BUDGET_REVIEWED: "completed the budget review", PROGRAMMES_REVIEWED: "completed the programme review",
+  RETURNED: "returned for changes", RETURNED_BUDGET: "returned the budget for changes", RETURNED_PROGRAMME: "returned the programmes for changes",
+  RESUBMITTED: "submitted it again", ADJUSTED: "changed the budget", BUDGET_REVIEWED: "completed the budget review", PROGRAMMES_REVIEWED: "completed the programme review",
   FINALIZED: "plan is final", COMMENT: "commented",
 };
 
-export default async function PlanPage({ params }: { params: Promise<{ id: string }> }) {
+const Asked = ({ title, by, note }: { title: string; by: string; note: string | null }) => (
+  <div className="mb-4 rounded-2xl bg-sky-50 p-4 text-sm text-sky-900 ring-1 ring-sky-200">
+    <b>{title}</b> <span className="text-sky-800/80">· {by}</span>
+    <p className="mt-1 whitespace-pre-line break-words">{note}</p>
+  </div>
+);
+const YouAsked = ({ note }: { note: string }) => <p className="mt-2 rounded-lg bg-sky-50 p-2.5 text-sm text-sky-900"><b>Asked before:</b> {note}</p>;
+
+export default async function PlanPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ view?: string }> }) {
   const user = await requireUser();
   const org = await requireOrg();
   const { id } = await params;
+  const { view } = await searchParams;
   const plan = await db.deptPlan.findUnique({
     where: { id },
     include: {
@@ -55,11 +68,17 @@ export default async function PlanPage({ params }: { params: Promise<{ id: strin
   const nameOf = (uid: string | null) => people.find((p) => p.id === uid)?.name ?? "StewardFlow";
   const cur = org.currency;
   const t = planTotals(plan.budgetLines);
-  const editable = isOfficerOf(user, plan.departmentId) && ["DRAFT", "RETURNED"].includes(plan.status) && plan.cycle.status === "OPEN";
-  const withCommittees = plan.status === "IN_REVIEW" || plan.status === "SUBMITTED";
+  const parts = editableParts(plan);
+  const mayEdit = parts.length > 0 && plan.cycle.status === "OPEN" && canPreparePlan(user, plan.departmentId, plan.cycle);
+  const budgetIn = withCommittee(plan, "BUDGET"), progsIn = withCommittee(plan, "PROGRAMME");
   const [mayBudget, mayProgs] = await Promise.all([canReview(user, "BUDGET"), canReview(user, "PROGRAMME")]);
-  const reviewingBudget = withCommittees && !plan.budgetReviewedAt && plan.budgetLines.length > 0 && mayBudget;
-  const reviewingProgs = withCommittees && !plan.programmesReviewedAt && plan.programmes.length > 0 && mayProgs;
+  const reviewingBudget = budgetIn && !plan.budgetReviewedAt && plan.budgetLines.length > 0 && mayBudget;
+  const reviewingProgs = progsIn && !plan.programmesReviewedAt && plan.programmes.length > 0 && mayProgs;
+  // an administrator can edit any plan, so open it for reading unless it is their own department's
+  const own = user.terms.some((t) => t.departmentId === plan.departmentId);
+  const editable = mayEdit && (view === "edit" || (view !== "review" && (own || plan.status === "DRAFT") && !reviewingBudget && !reviewingProgs));
+  // what was last asked, by each committee whose part is with the department
+  const asked = plan.status === "RETURNED" ? parts.flatMap((k) => plan.notes.filter((n) => n.action === `RETURNED_${k}`).slice(-1)) : [];
   const iso = (d: Date | null) => (d ? d.toISOString().slice(0, 10) : "");
 
   const header = (
@@ -71,7 +90,7 @@ export default async function PlanPage({ params }: { params: Promise<{ id: strin
           {plan.cycle.title} <PlanStatus status={plan.status} /> <DueChip info={dueInfo(plan.cycle.dueAt, plan.submittedAt)} />
         </span>
       }
-      actions={!editable ? <Link href={`/print/plan/${plan.id}`} target="_blank" className="btn-secondary"><Printer size={16} /> Print</Link> : undefined}
+      actions={!editable ? <span className="flex gap-2">{mayEdit && <Link href={`/plans/${plan.id}?view=edit`} className="btn-primary">Edit</Link>}<Link href={`/print/plan/${plan.id}`} target="_blank" className="btn-secondary"><Printer size={16} /> Print</Link></span> : undefined}
     />
   );
 
@@ -79,24 +98,25 @@ export default async function PlanPage({ params }: { params: Promise<{ id: strin
     return (
       <>
         {header}
-        {plan.status === "RETURNED" && plan.elderComment && (
-          <div className="mb-6 rounded-2xl bg-sky-50 p-4 text-sm text-sky-900 ring-1 ring-sky-200">
-            <b>Returned by {nameOf(plan.elderById)}:</b> {plan.elderComment}
-            <span className="mt-1 block text-xs text-sky-800/80">Make the changes and submit again. Both committees review it afresh.</span>
-          </div>
-        )}
+        {plan.status === "RETURNED" && (asked.length ? asked.map((n) => (
+          <Asked key={n.id} title={`${n.action === "RETURNED_BUDGET" ? "Finance Committee, about the budget" : "Programmes Committee, about the programmes"}`} by={nameOf(n.userId)} note={n.note} />
+        )) : plan.elderComment ? <Asked title="Returned for changes" by={nameOf(plan.elderById)} note={plan.elderComment} /> : null)}
         <PlanEditor
           planId={plan.id}
           currency={cur}
+          parts={parts}
+          returned={plan.status === "RETURNED"}
           periodStart={iso(plan.cycle.periodStart)}
           periodEnd={iso(plan.cycle.periodEnd)}
           initial={{
             objectives: plan.objectives ?? "",
             programmes: plan.programmes.map((p) => ({
               key: p.id, title: p.title, objective: p.objective ?? "", plannedDate: iso(p.plannedDate), venue: p.venue ?? "", audience: p.audience ?? "",
+              review: { decision: p.decision, note: p.decisionNote },
             })),
             budget: plan.budgetLines.map((l) => ({
               key: l.id, programmeKey: l.programmeId ?? "", description: l.description, category: l.category, requested: String(l.requested),
+              review: { decision: l.decision, note: l.decisionNote },
             })),
           }}
         />
@@ -104,16 +124,20 @@ export default async function PlanPage({ params }: { params: Promise<{ id: strin
     );
   }
 
-  const live = plan.status !== "DRAFT" && plan.status !== "RETURNED";
+  const live = plan.status !== "DRAFT";
+  const withDept = (k: string) => plan.status === "RETURNED" && parts.includes(k);
+  const position = plan.status === "FINALIZED" ? (await deptBudgets(plan.cycle.year, { departmentIds: [plan.departmentId] })).get(plan.departmentId)! : null;
+  const mayAdjust = plan.status === "FINALIZED" && mayBudget;
+  const lineQueries = plan.budgetLines.filter((l) => l.decision === "QUERY").length, progQueries = plan.programmes.filter((p) => p.decision === "QUERY").length;
   const steps = [
-    { label: "Prepared", what: "Submitted by the department", done: !!plan.submittedAt && live, by: plan.preparedBy.name, at: plan.submittedAt, skip: false },
+    { label: "Prepared", what: "Submitted by the department", done: !!plan.submittedAt && live && plan.status !== "RETURNED", by: plan.preparedBy.name, at: plan.submittedAt, skip: false, state: plan.status === "RETURNED" ? "Making changes" : "Pending" },
     { label: "Finance Committee", what: plan.budgetLines.length ? `Budget · ${plan.budgetLines.length} line${plan.budgetLines.length === 1 ? "" : "s"}` : "No budget to review",
-      done: live && !!plan.budgetReviewedAt, by: plan.budgetReviewedById ? nameOf(plan.budgetReviewedById) : null, at: plan.budgetReviewedAt, skip: plan.budgetLines.length === 0 },
+      done: live && !!plan.budgetReviewedAt, by: plan.budgetReviewedById ? nameOf(plan.budgetReviewedById) : null, at: plan.budgetReviewedAt, skip: plan.budgetLines.length === 0, state: withDept("BUDGET") ? "Waiting for changes" : budgetIn ? "Reviewing" : "Pending" },
     { label: "Programmes Committee", what: plan.programmes.length ? `Programmes · ${plan.programmes.length}` : "No programmes to review",
-      done: live && !!plan.programmesReviewedAt, by: plan.programmesReviewedById ? nameOf(plan.programmesReviewedById) : null, at: plan.programmesReviewedAt, skip: plan.programmes.length === 0 },
-    { label: "Final", what: "Both reviews complete", done: plan.status === "FINALIZED", by: null, at: plan.finalizedAt, skip: false },
+      done: live && !!plan.programmesReviewedAt, by: plan.programmesReviewedById ? nameOf(plan.programmesReviewedById) : null, at: plan.programmesReviewedAt, skip: plan.programmes.length === 0, state: withDept("PROGRAMME") ? "Waiting for changes" : progsIn ? "Reviewing" : "Pending" },
+    { label: "Final", what: "Both reviews complete", done: plan.status === "FINALIZED", by: null, at: plan.finalizedAt, skip: false, state: "Pending" },
   ];
-  const progsDecided = plan.programmes.filter((p) => p.decision !== "PENDING").length;
+  const progsDecided = plan.programmes.filter((p) => isDecided(p.decision)).length;
 
   return (
     <>
@@ -129,7 +153,7 @@ export default async function PlanPage({ params }: { params: Promise<{ id: strin
               <p className="text-sm font-bold">{s.label}</p>
               <p className="truncate text-xs text-muted">{s.what}</p>
               <p className={`truncate text-xs ${s.done ? "font-semibold text-[#13734f]" : "text-muted/80"}`}>
-                {s.skip ? "Not needed" : s.done ? [s.by, date(s.at)].filter(Boolean).join(" · ") || "Done" : withCommittees && i > 0 && i < 3 ? "Reviewing" : "Pending"}
+                {s.skip ? "Not needed" : s.done ? [s.by, date(s.at)].filter(Boolean).join(" · ") || "Done" : s.state}
               </p>
             </div>
           </div>
@@ -182,8 +206,9 @@ export default async function PlanPage({ params }: { params: Promise<{ id: strin
                         {p.decisionNote}
                       </p>
                     )}
+                    {reviewingProgs && p.decision === "PENDING" && p.decisionNote && <YouAsked note={p.decisionNote} />}
                     {reviewingProgs && (
-                      <ProgrammeReview prog={{ id: p.id, decision: p.decision, suggestedDate: iso(p.suggestedDate) || null, decisionNote: p.decisionNote }} />
+                      <ProgrammeReview key={p.decision} prog={{ id: p.id, decision: p.decision, suggestedDate: iso(p.suggestedDate) || null, decisionNote: p.decision === "PENDING" ? null : p.decisionNote }} />
                     )}
                   </li>
                 );
@@ -209,13 +234,14 @@ export default async function PlanPage({ params }: { params: Promise<{ id: strin
                         <p className="text-xs text-muted">{l.programme?.title ?? "General"} · {BUDGET_CATEGORIES[l.category] ?? l.category}</p>
                       </div>
                       <div className="text-right">
-                        <p className={`font-bold tabular-nums ${approved != null && approved < l.requested ? "text-muted line-through decoration-1" : ""}`}>{money(l.requested, cur)}</p>
-                        {approved != null && approved < l.requested && <p className="font-bold tabular-nums text-amber-700">{money(approved, cur)}</p>}
-                        {!reviewingBudget && plan.status !== "SUBMITTED" && plan.status !== "DRAFT" && <span className={`chip mt-1 ${d.cls}`}>{d.label}</span>}
+                        <p className={`font-bold tabular-nums ${approved != null && approved !== l.requested ? "text-muted line-through decoration-1" : ""}`}>{money(l.requested, cur)}</p>
+                        {approved != null && approved !== l.requested && <p className="font-bold tabular-nums text-amber-700">{money(approved, cur)}</p>}
+                        {!reviewingBudget && plan.status !== "SUBMITTED" && plan.status !== "DRAFT" && <span className={`chip mt-1 ${l.adjustedAmount != null ? "bg-violet-50 text-violet-700" : d.cls}`}>{l.adjustedAmount != null ? "Changed after review" : d.label}</span>}
                       </div>
                     </div>
                     {!reviewingBudget && l.decisionNote && <p className="mt-1.5 text-sm text-muted">{l.decisionNote}</p>}
-                    {reviewingBudget && <BudgetLineReview line={l} currency={cur} />}
+                    {reviewingBudget && l.decision === "PENDING" && l.decisionNote && <YouAsked note={l.decisionNote} />}
+                    {reviewingBudget && <BudgetLineReview key={l.decision} line={{ ...l, decisionNote: l.decision === "PENDING" ? null : l.decisionNote }} currency={cur} />}
                   </li>
                 );
               })}
@@ -239,38 +265,45 @@ export default async function PlanPage({ params }: { params: Promise<{ id: strin
           {reviewingBudget && (
             <section className="card space-y-3 p-5">
               <h2 className="font-bold">Finance Committee</h2>
-              <p className="text-sm text-muted">Approve, reduce or decline each budget line, then complete the review.</p>
-              <div className="h-2 overflow-hidden rounded-full bg-brand-50"><div className="h-full rounded-full bg-[#2a9d8f]" style={{ width: `${(t.decided / t.total) * 100}%` }} /></div>
+                            <div className="h-2 overflow-hidden rounded-full bg-brand-50"><div className="h-full rounded-full bg-[#2a9d8f]" style={{ width: `${(t.decided / t.total) * 100}%` }} /></div>
               <p className="text-xs text-muted">{t.decided} of {t.total} lines decided · approved so far {money(t.approved, cur)}</p>
-              {t.decided < t.total && (
+              {t.decided + lineQueries < t.total && (
                 <form action={approveRemainingLines}>
                   <input type="hidden" name="planId" value={plan.id} />
                   <SubmitButton className="btn-ghost w-full text-sm" confirm="Approve all the remaining items as requested?">Approve the rest as requested</SubmitButton>
                 </form>
               )}
-              <CompleteReviewButton planId={plan.id} kind="BUDGET" ready={t.complete} label="Complete budget review" />
+              {t.complete && <CompleteReviewButton planId={plan.id} kind="BUDGET" ready label="Complete budget review" />}
+              {!t.complete && !lineQueries && <CompleteReviewButton planId={plan.id} kind="BUDGET" ready={false} label="Complete budget review" />}
+              <ReturnPlan planId={plan.id} kind="BUDGET" queries={lineQueries} />
             </section>
           )}
 
           {reviewingProgs && (
             <section className="card space-y-3 p-5">
               <h2 className="font-bold">Programmes Committee</h2>
-              <p className="text-sm text-muted">Recommend each programme, suggest a better date, or don't recommend it.</p>
-              <div className="h-2 overflow-hidden rounded-full bg-brand-50"><div className="h-full rounded-full bg-[#2a9d8f]" style={{ width: `${(progsDecided / plan.programmes.length) * 100}%` }} /></div>
+                            <div className="h-2 overflow-hidden rounded-full bg-brand-50"><div className="h-full rounded-full bg-[#2a9d8f]" style={{ width: `${(progsDecided / plan.programmes.length) * 100}%` }} /></div>
               <p className="text-xs text-muted">{progsDecided} of {plan.programmes.length} programmes reviewed</p>
-              {progsDecided < plan.programmes.length && (
+              {progsDecided + progQueries < plan.programmes.length && (
                 <form action={recommendRemainingProgrammes}>
                   <input type="hidden" name="planId" value={plan.id} />
                   <SubmitButton className="btn-ghost w-full text-sm" confirm="Recommend all the remaining items?">Recommend the rest</SubmitButton>
                 </form>
               )}
-              <CompleteReviewButton planId={plan.id} kind="PROGRAMME" ready={progsDecided === plan.programmes.length} label="Complete programme review" />
+              {!progQueries && <CompleteReviewButton planId={plan.id} kind="PROGRAMME" ready={progsDecided === plan.programmes.length} label="Complete programme review" />}
+              <ReturnPlan planId={plan.id} kind="PROGRAMME" queries={progQueries} />
             </section>
           )}
 
-          {withCommittees && (mayBudget || mayProgs) && (
-            <section className="card p-3">
-              <ReturnPlan planId={plan.id} />
+          {position && plan.budgetLines.length > 0 && (
+            <section className="card space-y-3 p-5">
+              <h2 className="font-bold">Budget so far</h2>
+              <dl className="space-y-1.5 text-sm">
+                <div className="flex justify-between"><dt className="text-muted">Allocated</dt><dd className="font-semibold tabular-nums">{money(t.approved, cur)}</dd></div>
+                <div className="flex justify-between"><dt className="text-muted">Taken</dt><dd className="font-semibold tabular-nums">{money(position.taken, cur)}</dd></div>
+                <div className={`flex justify-between ${t.approved < position.taken ? "text-rose-700" : ""}`}><dt>{t.approved < position.taken ? "Over by" : "Left"}</dt><dd className="font-bold tabular-nums">{money(Math.abs(t.approved - position.taken), cur)}</dd></div>
+              </dl>
+              {mayAdjust && <AdjustBudget planId={plan.id} currency={cur} taken={position.taken} lines={plan.budgetLines.map((l) => ({ id: l.id, description: l.description, amount: lineApproved(l) ?? 0 }))} />}
             </section>
           )}
 
@@ -279,9 +312,9 @@ export default async function PlanPage({ params }: { params: Promise<{ id: strin
             <ol className="relative space-y-4 border-l-2 border-line pl-5">
               {plan.notes.map((n) => (
                 <li key={n.id} className="relative">
-                  <span className={`absolute -left-[27px] top-1 h-3 w-3 rounded-full ring-4 ring-white ${n.action === "RETURNED" ? "bg-sky-500" : n.action === "COMMENT" ? "bg-slate-400" : "bg-[#2a9d8f]"}`} />
+                  <span className={`absolute -left-[27px] top-1 h-3 w-3 rounded-full ring-4 ring-white ${n.action.startsWith("RETURNED") ? "bg-sky-500" : n.action === "COMMENT" ? "bg-slate-400" : "bg-[#2a9d8f]"}`} />
                   <p className="text-sm"><b>{n.userId ? nameOf(n.userId) : "StewardFlow"}</b> <span className="text-muted">{NOTE_TEXT[n.action] ?? n.action.toLowerCase()}</span></p>
-                  {n.note && <p className={`mt-1 text-sm ${n.action === "COMMENT" ? "rounded-xl bg-canvas p-2.5" : "text-muted"}`}>{n.note}</p>}
+                  {n.note && <p className={`mt-1 whitespace-pre-line break-words text-sm ${n.action === "COMMENT" ? "rounded-xl bg-canvas p-2.5" : "text-muted"}`}>{n.note}</p>}
                   <p className="text-[11px] text-muted/80">{ago(n.createdAt)}</p>
                 </li>
               ))}

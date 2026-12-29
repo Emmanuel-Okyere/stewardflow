@@ -3,6 +3,7 @@ import { db } from "@/lib/db";
 import { notify } from "@/lib/notify";
 import { money } from "@/lib/format";
 import { getOrg } from "@/lib/org";
+import { applyDueHandover } from "@/lib/handover";
 import { districtStatus, DISTRICT_DUE_DAY } from "@/lib/accounts";
 
 /**
@@ -19,6 +20,7 @@ export async function GET(req: Request) {
   if (req.headers.get("authorization") !== `Bearer ${secret}`) return new NextResponse("Unauthorized", { status: 401 });
 
   const now = new Date();
+  await applyDueHandover(now); // new officers whose day has come
   const day = now.getUTCDate();
   const status = await districtStatus(now);
   if (!status) return NextResponse.json({ sent: 0, reason: "no account" });

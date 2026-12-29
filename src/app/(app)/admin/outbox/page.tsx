@@ -4,7 +4,7 @@ import { requireAdmin } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { date, plural } from "@/lib/format";
 import { displayPhone } from "@/lib/phone";
-import { mailEnabled, smsEnabled } from "@/lib/notify";
+import { hideReset, mailEnabled, smsEnabled } from "@/lib/notify";
 import { Empty, PageHeader } from "@/components/ui";
 import { SubmitButton } from "@/components/SubmitButton";
 import { retryMessages } from "../actions";
@@ -23,10 +23,11 @@ export default async function Outbox({ searchParams }: { searchParams: Promise<{
   await requireAdmin();
   const sp = await searchParams;
   const where = { ...(sp.channel ? { channel: sp.channel } : {}), ...(sp.status ? { status: sp.status } : {}) };
-  const [msgs, counts] = await Promise.all([
+  const [rows, counts] = await Promise.all([
     db.emailLog.findMany({ where, orderBy: { createdAt: "desc" }, take: 100 }),
     db.emailLog.groupBy({ by: ["status"], _count: true }),
   ]);
+  const msgs = rows.map((m) => (m.kind === "reset" ? { ...m, html: hideReset(m.html), body: hideReset(m.body) } : m));
   const count = (s: string) => counts.find((c) => c.status === s)?._count ?? 0;
   const channels = [
     { label: "Email (SMTP)", on: mailEnabled(), Icon: Mail },

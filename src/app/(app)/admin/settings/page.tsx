@@ -48,18 +48,14 @@ export default async function Settings() {
           <textarea name="letterhead" rows={3} defaultValue={org.letterhead ?? ""} className="input font-mono uppercase" placeholder={"ACCRA CITY CONFERENCE OF S.D.A\nODORKOR DISTRICT\nAWOSHIE"} />
           <p className="mt-1 text-xs text-muted">One line each, printed on the request form, vouchers and honour certificate</p>
         </div>
-        <div className="grid gap-4 sm:grid-cols-3">
+        <div className="grid gap-4 sm:grid-cols-2">
           <div>
             <label className="label">Small expenses below</label>
             <input name="voucherLimit" type="number" step="0.01" min="1" defaultValue={org.voucherLimit} className="input" />
           </div>
           <div>
-            <label className="label">SDA voucher from</label>
+            <label className="label">Treasurer signs before final approval from</label>
             <input name="sdaThreshold" type="number" step="0.01" min="1" defaultValue={org.sdaThreshold} className="input" />
-          </div>
-          <div>
-            <label className="label">Ask for receipts from</label>
-            <input name="receiptPrompt" type="number" step="0.01" min="1" defaultValue={org.receiptPrompt} className="input" />
           </div>
         </div>
         <div><label className="label">Tagline</label><input name="tagline" defaultValue={org.tagline ?? ""} className="input" placeholder="Shown on the sign-in page" /></div>

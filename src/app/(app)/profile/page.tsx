@@ -10,7 +10,8 @@ import { listSessions } from "@/lib/tokens";
 import { ago } from "@/lib/format";
 import { SubmitButton } from "@/components/SubmitButton";
 import { PasswordInput } from "@/components/PasswordInput";
-import { Monitor, Smartphone } from "lucide-react";
+import Link from "next/link";
+import { Monitor, ShieldCheck, Smartphone } from "lucide-react";
 import { displayPhone } from "@/lib/phone";
 import { PushRow } from "@/components/PushNotifications";
 import { pushPublicKey } from "@/lib/push";
@@ -89,6 +90,16 @@ export default async function Profile({ searchParams }: { searchParams: Promise<
             </div>
           )}
           <SignatureForm action={saveSignature} name={user.name} label={user.signatureKey ? "Replace signature" : "Save signature"} />
+        </section>
+        <section className="card flex flex-wrap items-center gap-4 p-5 sm:p-6">
+          <span className={`grid h-11 w-11 shrink-0 place-items-center rounded-xl ${user.twoStepReady ? "bg-emerald-50 text-emerald-600" : "bg-slate-100 text-slate-500"}`}><ShieldCheck size={22} /></span>
+          <div className="min-w-0 flex-1">
+            <h2 className="font-bold">Two-step sign-in {user.twoStepReady && <span className="chip ml-1 bg-emerald-50 !py-0.5 text-emerald-700">On</span>}</h2>
+            <p className={`text-sm ${user.twoStepReady && user.backupCodesLeft < 3 ? "font-semibold text-amber-700" : "text-muted"}`}>
+              {user.twoStepReady ? `${user.backupCodesLeft} backup ${user.backupCodesLeft === 1 ? "code" : "codes"} left` : "Ask for a code when someone signs in on a new device."}
+            </p>
+          </div>
+          <Link href="/two-step" className="btn-secondary !py-2 text-sm">{user.twoStepReady ? "Change phone or codes" : "Set up"}</Link>
         </section>
         <section className="card p-5 sm:p-6">
           <div className="mb-4 flex flex-wrap items-center justify-between gap-2">

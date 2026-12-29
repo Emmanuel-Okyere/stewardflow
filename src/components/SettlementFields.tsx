@@ -10,12 +10,13 @@ export type Account = { id: string; name: string; details: string | null };
 export type SettlementInitial = {
   method: string | null; ref: string | null; amount: number | null; date: string | null; party: string | null; accountId: string | null;
   splits?: { accountId: string; amount: number }[];
+  needsReceipt?: boolean | null;
 };
 
 /** Payment (expense) or receipt (income) details the treasurer fills in */
 export function SettlementFields({
-  category, declared, currency, payee, people = [], accounts = [], initial,
-}: { category: string; declared: number; currency: string; payee: string | null; people?: Person[]; accounts?: Account[]; initial?: SettlementInitial }) {
+  category, declared, currency, payee, people = [], accounts = [], initial, onReceipt,
+}: { onReceipt?: (needed: boolean) => void; category: string; declared: number; currency: string; payee: string | null; people?: Person[]; accounts?: Account[]; initial?: SettlementInitial }) {
   const income = category === "INCOME";
   const [method, setMethod] = useState<string>(initial?.method ?? (income ? "Cash" : "Cheque"));
   const [amount, setAmount] = useState(String(initial?.amount ?? declared));
@@ -25,6 +26,7 @@ export function SettlementFields({
   const refLabel = method === "Cheque" ? "Cheque no." : method === "Cash" ? "Reference (optional)" : "Transaction ref.";
 
   return (
+    <div className="space-y-3">
     <fieldset className="space-y-3 rounded-xl border border-brand-200 bg-brand-50/50 p-3">
       <legend className="px-1 text-[11px] font-bold uppercase tracking-wider text-brand-700">
         {income ? "Receipt of funds" : "Payment details"}
@@ -72,6 +74,22 @@ export function SettlementFields({
         </div>
       )}
     </fieldset>
+    {!income && (
+      <fieldset>
+        <legend className="label req">Does this payment need a receipt?</legend>
+        <div className="grid grid-cols-2 gap-2">
+          {([["yes", "Yes", "Pay voucher"], ["no", "No", "Honour certificate"]] as const).map(([v, l, form]) => (
+            <label key={v} className="cursor-pointer rounded-xl border border-line px-3 py-2.5 hover:bg-brand-50 has-[:checked]:border-brand-600 has-[:checked]:bg-brand-50 has-[:checked]:ring-1 has-[:checked]:ring-brand-600">
+              <span className="flex items-center gap-2 text-sm font-bold">
+                <input type="radio" name="needsReceipt" value={v} required defaultChecked={initial?.needsReceipt == null ? false : initial.needsReceipt === (v === "yes")} onChange={() => onReceipt?.(v === "yes")} className="h-4 w-4 accent-brand-600" /> {l}
+              </span>
+              <span className="mt-0.5 block pl-6 text-xs text-muted">{form}</span>
+            </label>
+          ))}
+        </div>
+      </fieldset>
+    )}
+    </div>
   );
 }
 

@@ -13,11 +13,12 @@ import { SignatureForm } from "@/components/SignatureForm";
 import { SubmitButton } from "@/components/SubmitButton";
 import { addMembership, captureSignatureFor, endMembership, moveMembership, resendInvite, updateMember } from "../../actions";
 
+import { SignInCard } from "./SignInCard";
 import { SearchSelect } from "@/components/SearchSelect";
 export const metadata = { title: "Member" };
 
 export default async function Member({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ created?: string }> }) {
-  await requireAdmin();
+  const admin = await requireAdmin();
   const org = await requireOrg();
   const { id } = await params;
   const { created } = await searchParams;
@@ -37,7 +38,7 @@ export default async function Member({ params, searchParams }: { params: Promise
     db.user.findMany({ where: { isActive: true, id: { not: u.id } }, orderBy: { name: "asc" } }),
   ]);
   const active = u.memberships.filter((m) => m.isActive);
-  const history = u.memberships.filter((m) => !m.isActive);
+  const history = u.memberships.filter((m) => !m.isActive && !m.incoming);
   const inviteLink = u.inviteToken ? appUrl(`/onboard/${u.inviteToken}`) : null;
 
   return (
@@ -158,6 +159,7 @@ export default async function Member({ params, searchParams }: { params: Promise
               </div>
             )}
           </section>
+          {u.isActive && <SignInCard id={u.id} name={u.name} self={u.id === admin.id} hasPassword={!!u.passwordHash} temp={u.tempPasswordUntil ? date(u.tempPasswordUntil, true) : null} twoStep={u.twoStep} ready={!!u.totpSecret} />}
           <section className="card p-5">
             <h2 className="font-bold">Signature</h2>
             <p className="mb-4 text-xs text-muted">Capture it here if they&apos;re with you.</p>

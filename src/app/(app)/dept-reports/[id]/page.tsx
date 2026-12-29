@@ -5,7 +5,7 @@ import { requireUser } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { requireOrg } from "@/lib/org";
 import { ago, date } from "@/lib/format";
-import { approverIds, canSeeDepartment, dueInfo, isOfficerOf, periodFinancials, programmesInPeriod } from "@/lib/planning";
+import { canApproveReport, canPrepareReport, canSeeDepartment, dueInfo, periodFinancials, programmesInPeriod } from "@/lib/planning";
 import { parseAnswers, requiredList } from "@/lib/report-template";
 import { PageHeader } from "@/components/ui";
 import { SubmitButton } from "@/components/SubmitButton";
@@ -42,8 +42,8 @@ export default async function ReportPage({ params }: { params: Promise<{ id: str
     programmesInPeriod(rep.departmentId, rep.cycle.periodStart, rep.cycle.periodEnd),
     periodFinancials(rep.departmentId, rep.cycle.periodStart, rep.cycle.periodEnd, rep.cycle.periodStart.getFullYear()),
   ]);
-  const editable = isOfficerOf(user, rep.departmentId) && ["DRAFT", "RETURNED"].includes(rep.status) && rep.cycle.status === "OPEN";
-  const iApprove = rep.status === "SUBMITTED" && (await approverIds(rep.departmentId, rep.preparedById)).includes(user.id);
+  const editable = ["DRAFT", "RETURNED"].includes(rep.status) && rep.cycle.status === "OPEN" && (await canPrepareReport(user, rep.departmentId, rep.cycle));
+  const iApprove = rep.status === "SUBMITTED" && (await canApproveReport(user, rep));
   const people = await db.user.findMany({
     where: { id: { in: [...new Set([...rep.notes.map((n) => n.userId), rep.elderById].filter(Boolean) as string[])] } },
     select: { id: true, name: true },

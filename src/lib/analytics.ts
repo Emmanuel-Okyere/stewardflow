@@ -1,5 +1,6 @@
 import "server-only";
 import { db } from "./db";
+import { deptBudgets } from "./budget";
 import { planTotals } from "./planning";
 
 /** Everything the Analytics page shows for one year */
@@ -53,10 +54,12 @@ export async function yearAnalytics(year: number) {
     if (row) row.budget += planTotals(p.budgetLines).approved;
   }
 
-  const rows = [...byDept.values()];
+  // "used" is what counts against the budget (church funds only), as shown on requests and My department
+  const positions = await deptBudgets(year);
+  const rows = [...byDept.values()].map((r) => ({ ...r, used: positions.get(r.dept.id)?.taken ?? 0 }));
   const totals = rows.reduce(
-    (t, r) => ({ budget: t.budget + r.budget, spent: t.spent + r.spent, income: t.income + r.income }),
-    { budget: 0, spent: 0, income: 0 },
+    (t, r) => ({ budget: t.budget + r.budget, spent: t.spent + r.spent, income: t.income + r.income, used: t.used + (r.budget ? r.used : 0) }),
+    { budget: 0, spent: 0, income: 0, used: 0 },
   );
 
   // Submission tracker: each cycle × department

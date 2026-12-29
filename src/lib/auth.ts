@@ -5,6 +5,7 @@ import { redirect } from "next/navigation";
 import { db } from "./db";
 import { ACCESS_COOKIE, bearer, verifyAccessToken } from "./session";
 import { isSessionActive } from "./tokens";
+import { formerCutoff, handoverTick } from "./handover";
 
 export const getCurrentUser = cache(async () => {
   const jar = await cookies();
@@ -13,24 +14,41 @@ export const getCurrentUser = cache(async () => {
   if (!claims) return null;
   // Signing out (or reuse detection) revokes the session immediately, even before the JWT expires
   if (!(await isSessionActive(claims.sessionId))) return null;
+  await handoverTick();
   const user = await db.user.findUnique({
     where: { id: claims.userId },
     include: {
       roles: { include: { role: true } },
-      memberships: { where: { isActive: true }, include: { department: true } },
+      // in office now, appointed but not started yet, or recently left
+      memberships: {
+        where: { OR: [{ isActive: true }, { incoming: true }, { position: { not: "MEMBER" }, endDate: { gte: formerCutoff() } }] },
+        include: { department: true },
+      },
       eldersOf: { where: { isActive: true } },
       committees: { include: { committee: true } },
     },
   });
   if (!user || !user.isActive) return null;
   const roleKeys = user.roles.map((r) => r.role.key);
+  const all = user.memberships;
+  const memberships = all.filter((m) => m.isActive);
+  const { totpSecret, backupCodes, ...safe } = user;
   return {
-    ...user,
+    ...safe,
+    /** Two-step sign-in: their app is set up / unused backup codes */
+    twoStepReady: !!totpSecret,
+    backupCodesLeft: backupCodes.split(",").filter(Boolean).length,
+    memberships,
+    /** Officer positions with their dates, including those starting soon or just ended (for plans and reports) */
+    terms: all.filter((m) => m.position !== "MEMBER").map((m) => ({
+      departmentId: m.departmentId, start: m.startDate, end: m.endDate,
+      state: m.isActive ? ("active" as const) : m.incoming ? ("incoming" as const) : ("former" as const),
+    })),
     sessionId: claims.sessionId,
     roleKeys,
     isAdmin: user.roles.some((r) => r.role.isAdmin),
     hasOversight: user.roles.some((r) => r.role.oversight || r.role.isAdmin),
-    departmentIds: user.memberships.map((m) => m.departmentId),
+    departmentIds: memberships.map((m) => m.departmentId),
     elderDepartmentIds: user.eldersOf.map((d) => d.id),
     /** Expense and income reports on the Requests page: administrators and the treasury */
     canFinance: user.roles.some((r) => r.role.isAdmin || ["TREASURER", "ASST_TREASURER"].includes(r.role.key)),
@@ -41,7 +59,7 @@ export const getCurrentUser = cache(async () => {
     /** Committee kinds this person sits on: BUDGET, PROGRAMME, GENERAL */
     committeeKinds: [...new Set(user.committees.map((c) => c.committee.kind))],
     /** Officer positions (anything above plain member) by department */
-    officerDepartmentIds: user.memberships.filter((m) => m.position !== "MEMBER").map((m) => m.departmentId),
+    officerDepartmentIds: memberships.filter((m) => m.position !== "MEMBER").map((m) => m.departmentId),
   };
 });
 

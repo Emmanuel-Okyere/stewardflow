@@ -23,10 +23,13 @@ export type Notice = {
 
 const MAX_ATTEMPTS = 3;
 
+/** Password reset links are for the member only: never shown in the outbox, and wiped from it once sent */
+export const hideReset = (text: string) => text.replace(/https?:\/\/[^\s"'<>]*\/reset\/[^\s"'<>]+/g, "[private link]");
+
 export async function notify(notices: Notice[]) {
   if (!notices.length) return;
   // Devices first: it's the quickest. (Someone being invited has none yet.)
-  later(() => pushToUsers(notices.filter((n) => n.kind !== "invite").map((n) => ({ userId: n.userId, push: asPush(n) }))));
+  later(() => pushToUsers(notices.filter((n) => n.kind !== "invite" && n.kind !== "reset").map((n) => ({ userId: n.userId, push: asPush(n) }))));
   const org = await getOrg();
   const orgName = org?.shortName || org?.name || "StewardFlow";
   const users = await db.user.findMany({
@@ -38,7 +41,7 @@ export async function notify(notices: Notice[]) {
     const u = users.find((x) => x.id === n.userId);
     if (!u) continue;
     // Invitations and security notices go out even when alerts are switched off
-    const essential = n.kind === "invite" || n.kind === "security";
+    const essential = n.kind === "invite" || n.kind === "security" || n.kind === "reset";
     if (u.email && (u.notifyEmail || essential)) {
       const html = layout(org?.name ?? "StewardFlow", n.subject, n.html);
       const row = await db.emailLog.create({
@@ -96,7 +99,7 @@ async function deliverOne(id: string) {
   const m = await db.emailLog.findUniqueOrThrow({ where: { id } });
   const r = m.channel === "sms" ? await sendSms(m.to, m.body) : await sendMail(m.to, m.subject, m.html, m.body);
   if (r.ok) {
-    await db.emailLog.update({ where: { id }, data: { status: "SENT", sentAt: new Date(), error: null, providerId: r.id ?? null } });
+    await db.emailLog.update({ where: { id }, data: { status: "SENT", sentAt: new Date(), error: null, providerId: r.id ?? null, ...(m.kind === "reset" ? { html: hideReset(m.html), body: hideReset(m.body) } : {}) } });
     return;
   }
   const again = r.retry && m.attempts < MAX_ATTEMPTS;

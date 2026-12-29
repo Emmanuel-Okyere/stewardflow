@@ -29,7 +29,7 @@ export default async function Analytics({ searchParams }: { searchParams: Promis
   const year = Number((await searchParams).year) || now;
   const a = await yearAnalytics(year);
   const cur = org.currency;
-  const used = a.totals.budget ? Math.round((a.totals.spent / a.totals.budget) * 100) : null;
+  const used = a.totals.budget ? Math.round((a.totals.used / a.totals.budget) * 100) : null;
   const unpaidTotal = a.unpaid.reduce((s, r) => s + r.amount, 0);
   const net = a.totals.income - a.totals.spent;
   const activeRows = [...a.rows].filter((r) => r.budget || r.spent || r.income).sort((x, y) => y.spent - x.spent || y.income - x.income);
@@ -78,7 +78,7 @@ export default async function Analytics({ searchParams }: { searchParams: Promis
             <div className="mb-2 flex items-center gap-2 text-sm font-semibold text-muted"><Wallet size={16} style={{ color: "#b08a3e" }} /> Budget used</div>
             <p className="text-lg font-extrabold tabular-nums sm:text-2xl">{used}%</p>
             <div className="mt-2 h-2 overflow-hidden rounded-full bg-canvas"><div className="h-full rounded-full" style={{ width: `${Math.min(100, used!)}%`, background: used! > 100 ? "#c2410c" : "#b08a3e" }} /></div>
-            <p className="mt-1.5 text-xs text-muted">{money(a.totals.spent, cur)} of {money(a.totals.budget, cur)}</p>
+            <p className="mt-1.5 text-xs text-muted">{money(a.totals.used, cur)} of {money(a.totals.budget, cur)}</p>
           </div>
         ) : (
           <Kpi color="#b08a3e" Icon={Wallet} label="Approved budget" value="Not set" sub={<Link href="/plans" className="font-semibold text-brand-700 underline">Budget &amp; Programmes</Link>} />
@@ -95,7 +95,7 @@ export default async function Analytics({ searchParams }: { searchParams: Promis
 
       <div className="mb-6 grid gap-6 xl:grid-cols-[1.25fr_1fr]">
         <MonthlyChart data={a.months} currency={cur} year={year} />
-        <BudgetBullets rows={a.rows.map((r) => ({ id: r.dept.id, name: r.dept.name, color: r.dept.color, budget: r.budget, spent: r.spent }))} currency={cur} year={year} />
+        <BudgetBullets rows={a.rows.map((r) => ({ id: r.dept.id, name: r.dept.name, color: r.dept.color, budget: r.budget, spent: r.used }))} currency={cur} year={year} />
       </div>
 
       <section className="card mb-6 overflow-hidden">
@@ -111,7 +111,7 @@ export default async function Analytics({ searchParams }: { searchParams: Promis
               <thead className="bg-canvas/70"><tr><th className="th">Department</th>{anyBudget && <th className="th text-right">Budget</th>}<th className="th">Spent</th>{anyBudget && <th className="th text-right">Used</th>}<th className="th text-right">Income</th></tr></thead>
               <tbody className="divide-y divide-line">
                 {activeRows.map((r) => {
-                  const pct = r.budget ? Math.round((r.spent / r.budget) * 100) : null;
+                  const pct = r.budget ? Math.round((r.used / r.budget) * 100) : null;
                   return (
                     <tr key={r.dept.id} className="hover:bg-canvas/50">
                       <td className="td whitespace-nowrap font-semibold"><span className="mr-2 inline-block h-2.5 w-2.5 rounded-full" style={{ background: r.dept.color }} />{r.dept.name}</td>

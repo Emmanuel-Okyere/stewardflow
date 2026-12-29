@@ -2,6 +2,7 @@
 import { revalidatePath } from "next/cache";
 import { db } from "@/lib/db";
 import { requireAdmin } from "@/lib/auth";
+import { officersFor } from "@/lib/planning";
 import { REPORT_SECTIONS, DEFAULT_REQUIRED } from "@/lib/report-template";
 import { queueNotices } from "@/lib/notify";
 import { appUrl, button, esc } from "@/lib/mail";
@@ -83,10 +84,7 @@ export async function sendReminders(_: R, fd: FormData): Promise<R> {
     ? await db.deptPlan.findMany({ where: { cycleId: cycle.id, submittedAt: { not: null } }, select: { departmentId: true } })
     : await db.deptReport.findMany({ where: { cycleId: cycle.id, submittedAt: { not: null } }, select: { departmentId: true } });
   const done_ = new Set(submitted.map((x) => x.departmentId));
-  const officers = await db.membership.findMany({
-    where: { isActive: true, position: { not: "MEMBER" }, department: { isActive: true }, user: { isActive: true } },
-    include: { department: true },
-  });
+  const officers = await officersFor(cycle);
   const pending = officers.filter((m) => !done_.has(m.departmentId));
   const link = appUrl(cycle.kind === "PLAN" ? "/plans" : "/dept-reports");
   const due = cycle.dueAt.toLocaleDateString("en-GB", { day: "numeric", month: "long" });

@@ -14,6 +14,8 @@ import { Avatar, PageHeader, StatusBadge, TypeIcon } from "@/components/ui";
 import { FlowTracker } from "@/components/FlowTracker";
 import { ApprovalPanel } from "@/components/ApprovalPanel";
 import { FormsCard } from "@/components/FormsCard";
+import { BudgetCheck, type BudgetPosition } from "@/components/BudgetCheck";
+import { auxiliaryBalances, churchShare, deptBudgets, ownMoneyAccounts } from "@/lib/budget";
 import { requireOrg } from "@/lib/org";
 import { SubmitButton } from "@/components/SubmitButton";
 import { addComment, cancelRequest, deleteAttachment, refreshApprovers, rerouteAction, submitDraft } from "../actions";
@@ -49,7 +51,7 @@ export default async function RequestPage({ params, searchParams }: { params: Pr
       views: { include: { user: true }, orderBy: { firstViewedAt: "asc" } },
       settleAccount: true,
       splits: { include: { account: { select: { name: true } } }, orderBy: { amount: "desc" } },
-      forDepartment: { select: { name: true } },
+      forDepartment: { select: { id: true, name: true } },
     },
   });
 
@@ -85,6 +87,14 @@ export default async function RequestPage({ params, searchParams }: { params: Pr
         u.roles.some((x) => ["TREASURER", "ASST_TREASURER"].includes(x.role.key)) ||
         u.memberships.some((m) => m.department.code === "TRS" || /treasur/i.test(m.department.name)),
     }));
+  // the department's budget with this request in it
+  const budgetDept = r.type.category === "EXPENSE" && !r.districtFor && !["REJECTED", "CANCELLED"].includes(r.status) ? r.forDepartment ?? r.department : null;
+  const budgetYear = (r.settleDate ?? r.completedAt ?? r.submittedAt ?? new Date()).getUTCFullYear();
+  let budget: { position: BudgetPosition; amount: number } | null = null;
+  if (budgetDept) {
+    const [all, aux, own] = await Promise.all([deptBudgets(budgetYear, { departmentIds: [budgetDept.id], without: r.id }), auxiliaryBalances(budgetYear), ownMoneyAccounts()]);
+    budget = { position: { ...all.get(budgetDept.id)!, auxiliary: aux.get(budgetDept.id)?.balance ?? null }, amount: churchShare(r, own) };
+  }
   const showForms = r.type.category === "EXPENSE" || !!r.settleMethod;
   // Was this request started on an older version of its approval route?
   const currentRoute = r.type.steps.filter((s) => s.minAmount == null || r.amount >= s.minAmount).map((s) => s.name).join("|");
@@ -98,7 +108,7 @@ export default async function RequestPage({ params, searchParams }: { params: Pr
   const iReceive = waitingAck && (await canAcknowledge(r.id, user.id));
   const ackDepartments = [r.department.name, r.forDepartment?.name].filter((n, i, all) => n && all.indexOf(n) === i).join(" or ");
   const limits = { maxFileMb: maxUploadBytes() / 1024 / 1024, maxTotalMb: maxRequestBytes() / 1024 / 1024 };
-  const askReceipts = { ask: r.amount >= org.receiptPrompt, limits };
+  const askReceipts = { limits };
   const myDepartments = [...user.departmentIds, ...user.elderDepartmentIds];
   const canAddReceipts = isTreasury || mine || myDepartments.includes(r.departmentId) || (!!r.forDepartmentId && myDepartments.includes(r.forDepartmentId));
   const documents = r.attachments.filter((a) => a.kind !== "RECEIPT");
@@ -116,7 +126,7 @@ export default async function RequestPage({ params, searchParams }: { params: Pr
 
   const doneForm =
     done === "submitted" && expense && requestDocs(r, thresholds).includes("REQ") ? { href: `/print/${r.id}?doc=REQ`, label: "Open requisition form" }
-    : done === "received" ? (certificateReady(r) ? { href: `/print/${r.id}?doc=HONOUR`, label: "Open honour certificate" } : r.docKind?.includes("SDA") ? { href: `/print/${r.id}?doc=SDA`, label: "Open SDA voucher" } : null)
+    : done === "received" ? (certificateReady(r) ? { href: `/print/${r.id}?doc=HONOUR`, label: "Open honour certificate" } : r.docKind?.includes("SDA") ? { href: `/print/${r.id}?doc=SDA`, label: "Open pay voucher" } : r.docKind?.includes("VOUCHER") ? { href: `/print/${r.id}?doc=VOUCHER`, label: "Open pay voucher" } : null)
     : null;
   const doneText =
     done === "submitted" && r.status === "PENDING" ? `Submitted.${nextStep ? ` It's now waiting on ${nextStep.candidates.map((c) => c.user.name).join(", ") || nextStep.name}.` : ""}`
@@ -317,7 +327,7 @@ export default async function RequestPage({ params, searchParams }: { params: Pr
             <ReceiptsCard
               requestId={r.id}
               canAdd={!!r.settledAt && canAddReceipts}
-              prompt={askReceipts.ask}
+              prompt={!!r.needsReceipt}
               limits={limits}
               receipts={receipts.map((a) => ({
                 id: a.id, name: a.fileName, url: fileUrl(a.blobKey)!, image: a.contentType.startsWith("image/"),
@@ -355,6 +365,7 @@ export default async function RequestPage({ params, searchParams }: { params: Pr
               <p className="text-muted">Paid. Waiting for <b className="text-ink">{ackDepartments}</b> to confirm who received the money.</p>
             </div>
           )}
+          {budget && budgetDept && <BudgetCheck department={budgetDept.name} year={budgetYear} position={budget.position} amount={budget.amount} currency={r.currency} counted={r.status === "APPROVED"} />}
           {iAmApprover && pending && myView && (
             <ApprovalPanel
               requestId={r.id}

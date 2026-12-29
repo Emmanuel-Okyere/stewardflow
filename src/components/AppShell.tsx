@@ -3,8 +3,8 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
 import {
-  LayoutDashboard, Inbox, FileStack, PlusCircle, Users, Network, Workflow, ShieldCheck, Mail, Settings, FileSearch, Landmark, TableProperties, HandCoins,
-  LogOut, Menu, X, UserCircle2, CalendarClock, Church, ClipboardList, FileBarChart2, BarChart3, CalendarRange, UsersRound, Type,
+  LayoutDashboard, Wallet, Inbox, FileStack, PlusCircle, Users, Network, Workflow, ShieldCheck, Mail, Settings, FileSearch, Landmark, TableProperties, HandCoins,
+  LogOut, Menu, X, UserCircle2, CalendarClock, Church, ClipboardList, FileBarChart2, BarChart3, CalendarRange, UsersRound, Type, KeyRound,
 } from "lucide-react";
 import { Logo } from "./Logo";
 import { Avatar } from "./ui";
@@ -12,7 +12,7 @@ import { InstallButton } from "./InstallApp";
 
 type Props = {
   children: React.ReactNode;
-  user: { name: string; email: string; roles: string[]; isAdmin: boolean; hasSignature: boolean; canViewReports: boolean; canAudit?: boolean; canFinance?: boolean };
+  user: { name: string; email: string; roles: string[]; isAdmin: boolean; hasSignature: boolean; canViewReports: boolean; canAudit?: boolean; canFinance?: boolean; hasDepartment?: boolean };
   org: { name: string; logoUrl: string | null };
   pendingCount: number;
   logout: () => Promise<void>;
@@ -30,6 +30,7 @@ export function AppShell({ children, user, org, pendingCount, logout }: Props) {
     { href: "/requests/new", label: "New request", Icon: PlusCircle },
   ];
   const planning = [
+    ...(user.hasDepartment ? [{ href: "/my-department", label: "My department", Icon: Wallet }] : []),
     { href: "/plans", label: "Budget & Programmes", Icon: ClipboardList },
     { href: "/dept-reports", label: "Dept. reports", Icon: FileBarChart2 },
     ...(user.canViewReports ? [{ href: "/analytics", label: "Analytics", Icon: BarChart3 }] : []),
@@ -46,6 +47,7 @@ export function AppShell({ children, user, org, pendingCount, logout }: Props) {
     { href: "/admin/committees", label: "Committees", Icon: UsersRound },
     { href: "/admin/workflows", label: "Workflows", Icon: Workflow },
     { href: "/admin/roles", label: "Roles & offices", Icon: ShieldCheck },
+    { href: "/admin/two-step", label: "Two-step sign-in", Icon: KeyRound },
     { href: "/admin/accounts", label: "Payment accounts", Icon: Landmark },
     { href: "/admin/offering-items", label: "Offering items", Icon: HandCoins },
     { href: "/admin/titles", label: "Request titles", Icon: Type },

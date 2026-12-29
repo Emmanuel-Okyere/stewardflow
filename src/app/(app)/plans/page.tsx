@@ -4,7 +4,7 @@ import { requireUser } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { requireOrg } from "@/lib/org";
 import { money, date } from "@/lib/format";
-import { canReview, dueInfo, officerDepartments, planTotals, seesAllPlanning } from "@/lib/planning";
+import { canReview, dueInfo, myPlanningDepartments, officerDepartments, planTotals, seesAllPlanning, withCommittee } from "@/lib/planning";
 import { Empty, PageHeader } from "@/components/ui";
 import { SubmitButton } from "@/components/SubmitButton";
 import { DueChip, PlanStatus } from "@/components/plans/chips";
@@ -38,7 +38,7 @@ export default async function Plans({ searchParams }: { searchParams: Promise<{ 
       where: { cycleId: cycle.id },
       include: { department: true, preparedBy: true, budgetLines: true, _count: { select: { programmes: true } }, programmes: { select: { decision: true } } },
     }),
-    officerDepartments(user),
+    officerDepartments(user, cycle),
     db.department.findMany({ where: { isActive: true }, orderBy: { name: "asc" } }),
   ]);
   const byDept = new Map(plans.map((p) => [p.departmentId, p]));
@@ -48,15 +48,13 @@ export default async function Plans({ searchParams }: { searchParams: Promise<{ 
   const waiting: { plan: (typeof plans)[number]; why: string }[] = [];
   const [budgetReviewer, programmeReviewer] = await Promise.all([canReview(user, "BUDGET"), canReview(user, "PROGRAMME")]);
   for (const p of plans) {
-    if (p.status === "IN_REVIEW" || p.status === "SUBMITTED") {
-      if (!p.budgetReviewedAt && p.budgetLines.length && budgetReviewer) waiting.push({ plan: p, why: "Budget review" });
-      if (!p.programmesReviewedAt && p._count.programmes && programmeReviewer) waiting.push({ plan: p, why: "Programme review" });
-    }
+    if (withCommittee(p, "BUDGET") && !p.budgetReviewedAt && p.budgetLines.length && budgetReviewer) waiting.push({ plan: p, why: "Budget review" });
+    if (withCommittee(p, "PROGRAMME") && !p.programmesReviewedAt && p._count.programmes && programmeReviewer) waiting.push({ plan: p, why: "Programme review" });
   }
 
   const visibleDepts = seesAllPlanning(user)
     ? allDepts
-    : allDepts.filter((d) => user.departmentIds.includes(d.id) || user.elderDepartmentIds.includes(d.id));
+    : allDepts.filter((d) => myPlanningDepartments(user).includes(d.id));
   const finalTotal = plans.filter((p) => p.status === "FINALIZED").reduce((s, p) => s + planTotals(p.budgetLines).approved, 0);
   const requestedTotal = plans.filter((p) => p.status !== "DRAFT").reduce((s, p) => s + planTotals(p.budgetLines).requested, 0);
 

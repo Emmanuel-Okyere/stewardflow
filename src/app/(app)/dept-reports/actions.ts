@@ -3,7 +3,7 @@ import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { db } from "@/lib/db";
 import { requireUser } from "@/lib/auth";
-import { approverIds, isOfficerOf, programmesInPeriod } from "@/lib/planning";
+import { approverIds, canApproveReport, canPrepareReport, programmesInPeriod } from "@/lib/planning";
 import { missingRequired, REPORT_SECTIONS, requiredList } from "@/lib/report-template";
 import { queueNotices } from "@/lib/notify";
 import { appUrl, button, esc } from "@/lib/mail";
@@ -16,9 +16,8 @@ export async function startReport(fd: FormData) {
   const user = await requireUser();
   const cycleId = s(fd, "cycleId");
   const departmentId = s(fd, "departmentId");
-  if (!isOfficerOf(user, departmentId)) return;
   const cycle = await db.cycle.findUnique({ where: { id: cycleId } });
-  if (!cycle || cycle.kind !== "REPORT" || cycle.status !== "OPEN") return;
+  if (!cycle || cycle.kind !== "REPORT" || cycle.status !== "OPEN" || !(await canPrepareReport(user, departmentId, cycle))) return;
   const existing = await db.deptReport.findUnique({ where: { cycleId_departmentId: { cycleId, departmentId } } });
   const rep = existing ?? (await db.deptReport.create({ data: { cycleId, departmentId, preparedById: user.id } }));
   if (!existing) await db.planNote.create({ data: { reportId: rep.id, userId: user.id, action: "CREATED" } });
@@ -28,7 +27,7 @@ export async function startReport(fd: FormData) {
 export async function saveReport(_: R, fd: FormData): Promise<R> {
   const user = await requireUser();
   const rep = await db.deptReport.findUniqueOrThrow({ where: { id: s(fd, "reportId") }, include: { cycle: true, department: true } });
-  if (!isOfficerOf(user, rep.departmentId)) return { error: "Only the department's officers can edit this report" };
+  if (!(await canPrepareReport(user, rep.departmentId, rep.cycle))) return { error: "Only the officers who served in that period can edit this report" };
   if (!["DRAFT", "RETURNED"].includes(rep.status)) return { error: "This report has been submitted" };
 
   const answers: Record<string, string> = {};
@@ -68,7 +67,7 @@ export async function saveReport(_: R, fd: FormData): Promise<R> {
 
   if (submit) {
     const link = appUrl(`/dept-reports/${rep.id}`);
-    queueNotices((await approverIds(rep.departmentId, user.id)).map((id) => ({
+    queueNotices((await approverIds(rep.departmentId, user.id, rep.cycle)).map((id) => ({
       userId: id,
       kind: "report_submitted",
       subject: `${rep.department.name}: ${rep.cycle.title} for your approval`,
@@ -86,7 +85,7 @@ export async function elderDecideReport(_: R, fd: FormData): Promise<R> {
   const user = await requireUser();
   const rep = await db.deptReport.findUniqueOrThrow({ where: { id: s(fd, "reportId") }, include: { cycle: true, department: true } });
   if (rep.status !== "SUBMITTED") return { error: "This report isn't waiting for approval" };
-  if (!(await approverIds(rep.departmentId, rep.preparedById)).includes(user.id)) return { error: "You're not the approver for this department" };
+  if (!(await canApproveReport(user, rep))) return { error: "You're not the approver for this department" };
   const decision = s(fd, "decision");
   const comment = s(fd, "comment") || null;
   if (decision === "RETURN" && !comment) return { error: "Say what needs to change" };

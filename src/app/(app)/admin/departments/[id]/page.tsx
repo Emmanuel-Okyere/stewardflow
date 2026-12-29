@@ -24,7 +24,7 @@ export default async function Department({ params }: { params: Promise<{ id: str
   if (!d) notFound();
   const users = await db.user.findMany({ where: { isActive: true }, orderBy: { name: "asc" } });
   const active = d.memberships.filter((m) => m.isActive);
-  const past = d.memberships.filter((m) => !m.isActive);
+  const past = d.memberships.filter((m) => !m.isActive && !m.incoming);
   const order = (p: string) => POSITIONS.indexOf(p as never);
 
   return (

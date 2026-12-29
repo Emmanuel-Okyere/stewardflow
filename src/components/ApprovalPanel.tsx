@@ -17,12 +17,13 @@ export function ApprovalPanel({
   actionLabel: string;
   viewedAt: string;
   signatureUrl: string | null;
-  settlement?: { category: string; declared: number; currency: string; payee: string | null; people?: Person[]; accounts?: Account[]; receipts?: { ask: boolean; limits: UploadLimits } } | null;
+  settlement?: { category: string; declared: number; currency: string; payee: string | null; people?: Person[]; accounts?: Account[]; receipts?: { limits: UploadLimits } } | null;
 }) {
   const [state, action] = useActionState(decide, null);
   const [reviewed, setReviewed] = useState(false);
   const [receiptCount, setReceiptCount] = useState(0);
-  const askReceipts = !!settlement?.receipts?.ask && receiptCount === 0;
+  const [needed, setNeeded] = useState(false);
+  const askReceipts = needed && receiptCount === 0;
   if (state?.ok) return <Flash ok={state.ok} />;
   return (
     <StickyForm id="your-action" action={action} className="card scroll-mt-20 overflow-hidden ring-2 ring-brand-500/30">
@@ -40,8 +41,8 @@ export function ApprovalPanel({
           <input type="checkbox" name="reviewed" checked={reviewed} onChange={(e) => setReviewed(e.target.checked)} className="mt-0.5 h-4 w-4 accent-brand-600" />
           <span>I've reviewed this request</span>
         </label>
-        {settlement && <SettlementFields {...settlement} />}
-        {settlement?.receipts && <ReceiptsField {...settlement.receipts} count={receiptCount} onCount={setReceiptCount} />}
+        {settlement && <SettlementFields {...settlement} onReceipt={setNeeded} />}
+        {settlement?.receipts && needed && <ReceiptsField ask limits={settlement.receipts.limits} count={receiptCount} onCount={setReceiptCount} />}
         <div>
           <label className="label">Comment</label>
           <textarea name="comment" rows={3} className="input" placeholder="Required to return or decline" />
@@ -73,13 +74,13 @@ export function ApprovalPanel({
   );
 }
 
-/** Optional receipts while paying; from the prompt amount up, it stands out */
+/** Receipts while paying: asked for when the payment needs one, but they can follow later */
 export function ReceiptsField({ ask, limits, count, onCount }: { ask: boolean; limits: UploadLimits; count: number; onCount: (n: number) => void }) {
   const stress = ask && count === 0;
   return (
     <div className={stress ? "rounded-xl bg-amber-50 p-3 ring-1 ring-amber-300" : ""}>
       <p className="label">Receipts (optional)</p>
-      {stress && <p className="mb-2 text-sm font-medium text-amber-900">This is a large payment. Add the receipts if you have them.</p>}
+      {stress && <p className="mb-2 text-sm font-medium text-amber-900">Add the receipts if you have them. They can also be added later.</p>}
       <ReceiptPicker limits={limits} onCount={onCount} />
     </div>
   );

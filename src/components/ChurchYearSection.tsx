@@ -8,8 +8,9 @@ const POSITIONS: [string, string][] = [
   ["HEAD", "Head / Leader"], ["ASSISTANT", "Assistant"], ["SECRETARY", "Secretary"], ["TREASURER", "Dept. Treasurer"], ["MEMBER", "Member"],
 ];
 
-type Member = { id: string; name: string; position: string };
-type Dept = { id: string; name: string; code: string; color: string; elderId: string | null; members: Member[] };
+type Member = { id: string; name: string; position: string; leaves?: string | null };
+type Incoming = { id: string; name: string; position: string; from: string };
+type Dept = { id: string; name: string; code: string; color: string; elderId: string | null; elderFrom?: string | null; members: Member[]; incoming?: Incoming[] };
 
 let seq = 0;
 const nextKey = () => `n${++seq}`;
@@ -21,7 +22,8 @@ const nextKey = () => `n${++seq}`;
 export function ChurchYearSection({
   dept, others, people, elderLabel,
 }: { dept: Dept; others: { id: string; name: string }[]; people: Person[]; elderLabel: string }) {
-  const [actions, setActions] = useState<Record<string, string>>({});
+  const [actions, setActions] = useState<Record<string, string>>(() => Object.fromEntries(dept.members.filter((m) => m.leaves).map((m) => [m.id, "end"])));
+  const [cancelled, setCancelled] = useState<string[]>([]);
   const [adds, setAdds] = useState<{ key: string; position: string; replaces?: string }[]>([]);
   const memberIds = new Set(dept.members.map((m) => m.id));
   const candidates = people.filter((p) => !memberIds.has(p.id));
@@ -40,7 +42,7 @@ export function ChurchYearSection({
       <div className="flex flex-wrap items-center gap-3 border-b border-line px-5 py-3.5">
         <h2 className="flex-1 font-bold">{dept.name}</h2>
         <label className="flex items-center gap-2 text-sm">
-          <span className="text-muted">{elderLabel}</span>
+          <span className="text-muted">{elderLabel}{dept.elderFrom ? ` from ${dept.elderFrom}` : ""}</span>
           <SearchSelect name={`elder_${dept.id}`} defaultValue={dept.elderId ?? ""} className="input !w-auto !py-1.5">
             <option value="">— Not set —</option>
             {people.map((u) => <option key={u.id} value={u.id}>{u.name}</option>)}
@@ -55,7 +57,7 @@ export function ChurchYearSection({
           return (
             <li key={m.id} className={act === "end" ? "bg-rose-50/40" : ""}>
               <div className="grid gap-2 px-5 py-3 sm:grid-cols-[1fr_180px_220px] sm:items-center">
-                <span className={`font-semibold ${act === "end" ? "text-muted line-through decoration-rose-400" : ""}`}>{m.name}</span>
+                <span className={`font-semibold ${act === "end" ? "text-muted line-through decoration-rose-400" : ""}`}>{m.name}{m.leaves && act === "end" && <span className="ml-2 inline-block text-xs font-medium text-muted">until {m.leaves}</span>}</span>
                 <select name={`pos_${m.id}`} defaultValue={m.position} className="input !py-1.5">
                   {POSITIONS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
                 </select>
@@ -88,6 +90,18 @@ export function ChurchYearSection({
         })}
         {dept.members.length === 0 && <li className="px-5 py-4 text-sm text-muted">No members yet.</li>}
 
+        {(dept.incoming ?? []).map((m) => {
+          const off = cancelled.includes(m.id);
+          return (
+            <li key={m.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 bg-emerald-50/40 px-5 py-3">
+              {off && <input type="hidden" name="cancelIncoming" value={m.id} />}
+              <span className={`font-semibold ${off ? "text-muted line-through" : ""}`}>{m.name}</span>
+              <span className="text-sm text-muted">{m.position}</span>
+              <span className="chip bg-emerald-50 text-emerald-700">Starts {m.from}</span>
+              <button type="button" onClick={() => setCancelled((c) => (off ? c.filter((x) => x !== m.id) : [...c, m.id]))} className="ml-auto text-sm font-semibold text-brand-600 hover:underline">{off ? "Undo" : "Remove"}</button>
+            </li>
+          );
+        })}
         {adds.filter((a) => !a.replaces).map((a) => (
           <li key={a.key} className="grid gap-2 bg-emerald-50/40 px-5 py-3 sm:grid-cols-[1fr_180px_40px] sm:items-center">
             <PersonPicker name={`add_${dept.id}_${a.key}_user`} people={candidates} placeholder="Choose a person" compact />

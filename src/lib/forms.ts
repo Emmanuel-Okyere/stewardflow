@@ -1,5 +1,6 @@
 import "server-only";
 import { db } from "./db";
+import { auxiliaryBalances, deptBudgets } from "./budget";
 import type { CurrentUser } from "./auth";
 import { approverKindLabel } from "./workflow";
 
@@ -51,4 +52,12 @@ export async function formPeople() {
 /** Every active department, for "Spent for" when a department (e.g. Administration) spends on behalf of others */
 export function allDepartments() {
   return db.department.findMany({ where: { isActive: true }, orderBy: { name: "asc" }, select: { id: true, name: true } });
+}
+
+/** Budget positions for the departments a person can raise expenses for (all of them if one spends for others) */
+export async function formBudgets(departments: { id: string; spendsForOthers?: boolean }[]) {
+  const year = new Date().getUTCFullYear();
+  const ids = departments.some((d) => d.spendsForOthers) ? (await allDepartments()).map((d) => d.id) : departments.map((d) => d.id);
+  const [all, aux] = await Promise.all([deptBudgets(year, { departmentIds: ids }), auxiliaryBalances(year)]);
+  return { year, positions: Object.fromEntries(ids.map((id) => { const b = all.get(id)!; return [id, { allocated: b.allocated, taken: b.taken, waiting: b.waiting, auxiliary: aux.get(id)?.balance ?? null }]; })) };
 }

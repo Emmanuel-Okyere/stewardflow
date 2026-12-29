@@ -326,6 +326,7 @@ function settlementFrom(fd: FormData): Settlement {
     party: g("settleParty"),
     paidTo: g("paidTo"),
     accountId: g("settleAccountId"),
+    needsReceipt: g("needsReceipt") === "yes" ? true : g("needsReceipt") === "no" ? false : null,
     // one row per account the payment was split across
     splits: fd.getAll("splitAccount").map((acct, i) => {
       const raw = String(fd.getAll("splitAmount")[i] ?? "").replace(/,/g, "").trim();

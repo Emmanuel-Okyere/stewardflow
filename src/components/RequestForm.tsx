@@ -7,6 +7,7 @@ import { Flash, TypeIcon } from "./ui";
 import { SubmitButton } from "./SubmitButton";
 import { shrinkImage } from "@/lib/shrink-image";
 
+import { BudgetCheck, type BudgetPosition } from "@/components/BudgetCheck";
 import { SearchSelect } from "@/components/SearchSelect";
 import { TitleInput, type TitleOption } from "@/components/TitleInput";
 type Item = { description: string; quantity: string; unitPrice: string };
@@ -17,7 +18,7 @@ type TypeInfo = {
 };
 
 export function RequestForm({
-  type, departments, everyDepartment = [], people = [], me = "", currency, initial, preset, existingAttachments = 0, thresholds, maxFileMb = 8, maxTotalMb = 12, titleOptions,
+  type, departments, everyDepartment = [], people = [], me = "", currency, initial, preset, existingAttachments = 0, budgets, maxFileMb = 8, maxTotalMb = 12, titleOptions,
 }: {
   /** members who can be paid, and the person filling the form (the default) */
   people?: { id: string; name: string; deptIds?: string[] }[];
@@ -25,7 +26,8 @@ export function RequestForm({
   me?: string;
   maxFileMb?: number;
   maxTotalMb?: number;
-  thresholds: { voucherLimit: number; sdaThreshold: number };
+  /** expense: where each department stands against its budget this year */
+  budgets?: { year: number; positions: Record<string, BudgetPosition> };
   type: TypeInfo;
   departments: { id: string; name: string; spendsForOthers?: boolean }[];
   /** every department, for "Spent for" */
@@ -94,6 +96,9 @@ export function RequestForm({
   // e.g. Administration: its expenses must say which department they're for
   const spendsFor = type.category === "EXPENSE" ? departments.find((d) => d.id === deptId && d.spendsForOthers) : undefined;
   const expense = type.category === "EXPENSE";
+  const budgetFor = !expense || (spendsFor && districtFor) ? "" : spendsFor ? forDeptId : deptId;
+  const budgetName = [...departments, ...everyDepartment].find((d) => d.id === budgetFor)?.name;
+  const position = budgets?.positions[budgetFor];
 
   return (
     <StickyForm action={action} className="grid gap-6 xl:grid-cols-[1fr_320px]">
@@ -271,6 +276,7 @@ export function RequestForm({
       </div>
 
       <aside className="space-y-4 xl:sticky xl:top-6 xl:self-start">
+        {position && budgetName && <BudgetCheck department={budgetName} year={budgets!.year} position={position} amount={total} currency={currency} />}
         <div className="card p-5">
           <div className="flex items-center gap-3">
             <TypeIcon name={type.icon} color={type.color} />
