@@ -4,6 +4,7 @@ import { db } from "@/lib/db";
 import { accountsLabel, date, deptLabel, money, plural } from "@/lib/format";
 import { BOOK, bookPeriods, bookQuery, loadBook, stage, STAGES, summarize, type BookFilters, type BookRow } from "@/lib/finance-book";
 import { PAYMENT_METHODS, RECEIPT_METHODS } from "@/lib/documents";
+import { DateRangeFields } from "@/components/DateRangeFields";
 import { LiveFilterForm } from "@/components/LiveFilterForm";
 import { SearchSelect } from "@/components/SearchSelect";
 import { RowLink } from "@/components/RowLink";
@@ -62,8 +63,7 @@ export async function FinanceBook({ f, currency }: { f: BookFilters; currency: s
             <Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-muted" />
             <input name="q" defaultValue={f.q} placeholder="Search title, ref, name or cheque no." className="input !pl-9" />
           </label>
-          <label className="text-xs font-semibold text-muted">From<input type="date" name="from" defaultValue={f.from} max={f.to} className="input mt-1" /></label>
-          <label className="text-xs font-semibold text-muted">To<input type="date" name="to" defaultValue={f.to} min={f.from} className="input mt-1" /></label>
+          <DateRangeFields from={f.from} to={f.to} />
           <label className="text-xs font-semibold text-muted">By
             <select name="basis" defaultValue={f.basis} className="input mt-1">{Object.entries(book.basis).map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select>
           </label>

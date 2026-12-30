@@ -13,6 +13,8 @@ export type RequestRow = {
   status: string;
   createdAt: Date;
   submittedAt: Date | null;
+  completedAt?: Date | null;
+  settleDate?: Date | null;
   type: { name: string; icon: string; color: string; hasAmount: boolean };
   department: { name: string };
   requester: { name: string };
@@ -20,7 +22,9 @@ export type RequestRow = {
 };
 
 /** Table on desktop, stacked cards on mobile */
-export function RequestList({ rows }: { rows: RequestRow[] }) {
+export function RequestList({ rows, basis = "submitted" }: { rows: RequestRow[]; basis?: "submitted" | "approved" | "paid" }) {
+  // the date shown is the one the list is filtered by
+  const day = (r: RequestRow) => date((basis === "approved" ? r.completedAt : basis === "paid" ? r.settleDate : r.submittedAt) ?? r.submittedAt ?? r.createdAt);
   return (
     <>
       <div className="hidden overflow-x-auto md:block">
@@ -62,7 +66,7 @@ export function RequestList({ rows }: { rows: RequestRow[] }) {
                     <span className="mt-1 block text-[11px] text-muted">{r.approvals[0].name}</span>
                   )}
                 </td>
-                <td className="td hidden whitespace-nowrap text-muted xl:table-cell">{date(r.submittedAt ?? r.createdAt)}</td>
+                <td className="td hidden whitespace-nowrap text-muted xl:table-cell">{day(r)}</td>
                 <td className="td hidden xl:table-cell">
                   <Link href={`/requests/${r.id}`} className="text-muted group-hover:text-brand-600" aria-label="Open">
                     <ChevronRight size={18} />
@@ -88,7 +92,7 @@ export function RequestList({ rows }: { rows: RequestRow[] }) {
                 <div className="mt-2 flex flex-wrap items-center gap-1.5">
                   <TypeBadge name={r.type.name} color={r.type.color} icon={r.type.icon} />
                   <StatusBadge status={r.status} />
-                  <span className="ml-auto text-[11px] text-muted">{date(r.submittedAt ?? r.createdAt)}</span>
+                  <span className="ml-auto text-[11px] text-muted">{day(r)}</span>
                 </div>
               </div>
             </Link>

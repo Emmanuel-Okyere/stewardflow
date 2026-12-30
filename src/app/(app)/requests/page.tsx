@@ -1,8 +1,8 @@
 import Link from "next/link";
 import type { Prisma } from "@prisma/client";
-import { Plus, Search, FileStack, Banknote, HandCoins } from "lucide-react";
+import { CalendarDays, Plus, Search, FileStack, Banknote, HandCoins } from "lucide-react";
 import { requireOrg } from "@/lib/org";
-import { parseBook } from "@/lib/finance-book";
+import { bookPeriods, datesWhere, parseBook, parseDates } from "@/lib/finance-book";
 import { FinanceBook } from "@/components/finance/FinanceBook";
 import { requireUser } from "@/lib/auth";
 import { db, icontains } from "@/lib/db";
@@ -12,6 +12,7 @@ import { Empty, PageHeader } from "@/components/ui";
 import { RequestList } from "@/components/RequestList";
 
 import { SearchSelect } from "@/components/SearchSelect";
+import { DateRangeFields } from "@/components/DateRangeFields";
 import { LiveFilterForm } from "@/components/LiveFilterForm";
 export const metadata = { title: "Requests" };
 const PAGE = 15;
@@ -26,7 +27,8 @@ export default async function Requests({ searchParams }: { searchParams: Promise
   const view = user.canFinance && (sp.view === "expenses" || sp.view === "income") ? sp.view : null;
   if (view) return <FinanceView user={user} sp={sp} view={view} />;
 
-  const filters: Prisma.RequestWhereInput[] = [visibleRequestsWhere(user)];
+  const dates = parseDates(sp);
+  const filters: Prisma.RequestWhereInput[] = [visibleRequestsWhere(user), datesWhere(dates)];
   if (sp.scope === "mine") filters.push({ requesterId: user.id });
   if (sp.status) filters.push({ status: sp.status });
   else filters.push({ OR: [{ status: { not: "DRAFT" } }, { requesterId: user.id }] });
@@ -45,11 +47,14 @@ export default async function Requests({ searchParams }: { searchParams: Promise
     }),
   ]);
   const pages = Math.max(1, Math.ceil(total / PAGE));
-  const qs = (p: number) => {
-    const u = new URLSearchParams(Object.entries({ ...sp, page: String(p) }).filter(([, v]) => v) as [string, string][]);
-    return `/requests?${u}`;
+  const link = (extra: SP) => {
+    const u = new URLSearchParams(Object.entries({ ...sp, ...extra }).filter(([, v]) => v) as [string, string][]);
+    return u.size ? `/requests?${u}` : "/requests";
   };
-
+  const qs = (p: number) => link({ page: String(p) });
+  const periods = [{ label: "All time", from: "", to: "" }, ...bookPeriods()];
+  // the chosen dates stay when switching between All and My requests
+  const kept = new URLSearchParams(Object.entries(dates).filter(([k, v]) => v && (k !== "basis" || v !== "submitted"))).toString();
 
   return (
     <>
@@ -59,8 +64,20 @@ export default async function Requests({ searchParams }: { searchParams: Promise
         actions={<Link href="/requests/new" className="btn-primary"><Plus size={17} /> New request</Link>}
       />
       <div className="card overflow-hidden">
-        <Tabs active={sp.scope === "mine" ? "mine" : "all"} finance={user.canFinance} />
-        <LiveFilterForm className="flex flex-wrap gap-2 border-b border-line p-3">
+        <Tabs active={sp.scope === "mine" ? "mine" : "all"} finance={user.canFinance} dates={kept} />
+        <div className="flex items-center gap-1.5 overflow-x-auto px-3 pt-2.5 [scrollbar-width:none]">
+          <CalendarDays size={15} className="mx-1 shrink-0 text-muted" />
+          {periods.map((p) => {
+            const on = p.from === dates.from && p.to === dates.to;
+            return (
+              <Link key={p.label} href={link({ from: p.from, to: p.to, page: "" })} aria-current={on || undefined}
+                className={`shrink-0 whitespace-nowrap rounded-full px-3 py-1 text-xs font-semibold ${on ? "bg-brand-600 text-white" : "bg-canvas text-muted hover:bg-brand-50 hover:text-ink"}`}>
+                {p.label}
+              </Link>
+            );
+          })}
+        </div>
+        <LiveFilterForm className="flex flex-wrap items-end gap-2 border-b border-line p-3">
           {sp.scope && <input type="hidden" name="scope" value={sp.scope} />}
           <label className="relative min-w-[200px] flex-[2_1_220px]">
             <Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-muted" />
@@ -70,7 +87,7 @@ export default async function Requests({ searchParams }: { searchParams: Promise
             <option value="">All types</option>
             {types.map((t) => <option key={t.id} value={t.key}>{t.name}</option>)}
           </SearchSelect>
-          <select name="status" defaultValue={sp.status ?? ""} className="input flex-1 whitespace-nowrap sm:!w-auto sm:min-w-[8.5rem]">
+          <select name="status" defaultValue={sp.status ?? ""} className="input min-w-[8.5rem] flex-1 whitespace-nowrap sm:!w-auto">
             <option value="">Any status</option>
             {[["PENDING", "In review"], ["APPROVED", "Approved"], ["RETURNED", "Returned"], ["REJECTED", "Declined"], ["DRAFT", "Draft"], ["CANCELLED", "Cancelled"]].map(([v, l]) => (
               <option key={v} value={v}>{l}</option>
@@ -80,11 +97,21 @@ export default async function Requests({ searchParams }: { searchParams: Promise
             <option value="">All departments</option>
             {depts.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
           </SearchSelect>
+          <div className="grid w-full grid-cols-2 gap-2 md:grid-cols-3 xl:max-w-2xl">
+            <DateRangeFields from={dates.from} to={dates.to} />
+            <label className="col-span-2 text-xs font-semibold text-muted md:col-span-1">By
+              <select name="basis" defaultValue={dates.basis === "submitted" ? "" : dates.basis} className="input mt-1">
+                <option value="">Date raised</option>
+                <option value="approved">Date approved</option>
+                <option value="paid">Date paid or received</option>
+              </select>
+            </label>
+          </div>
         </LiveFilterForm>
         {rows.length === 0 ? (
           <Empty title="No requests match" icon={FileStack} />
         ) : (
-          <RequestList rows={rows} />
+          <RequestList rows={rows} basis={dates.from || dates.to ? dates.basis : "submitted"} />
         )}
         <div className="flex flex-wrap items-center justify-between gap-2 border-t border-line px-4 py-3 text-sm">
           <span className="text-muted">{total} request{total === 1 ? "" : "s"} · page {page} of {pages}</span>
@@ -105,10 +132,10 @@ export default async function Requests({ searchParams }: { searchParams: Promise
 }
 
 /** Tabs across the top of the Requests page; the two reports only for administrators and the treasury */
-function Tabs({ active, finance }: { active: string; finance: boolean }) {
+function Tabs({ active, finance, dates = "" }: { active: string; finance: boolean; dates?: string }) {
   const tabs = [
-    { key: "all", label: "All requests", href: "/requests" },
-    { key: "mine", label: "My requests", href: "/requests?scope=mine" },
+    { key: "all", label: "All requests", href: dates ? `/requests?${dates}` : "/requests" },
+    { key: "mine", label: "My requests", href: `/requests?scope=mine${dates ? `&${dates}` : ""}` },
     ...(finance
       ? [
           { key: "expenses", label: "Expense report", href: "/requests?view=expenses", Icon: Banknote },

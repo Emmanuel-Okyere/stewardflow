@@ -45,7 +45,8 @@ export const BOOK = {
 } as const;
 
 const ymd = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
-const isYmd = (v?: string) => !!v && /^\d{4}-\d{2}-\d{2}$/.test(v) && !Number.isNaN(new Date(v).getTime());
+// years before 2000 are half-typed ones, e.g. 0002
+const isYmd = (v?: string) => !!v && /^2\d{3}-\d{2}-\d{2}$/.test(v) && !Number.isNaN(new Date(v).getTime());
 
 export function parseBook(sp: Record<string, string | undefined>, kind: BookKind): BookFilters {
   const today = ymd(new Date());
@@ -63,6 +64,26 @@ export function parseBook(sp: Record<string, string | undefined>, kind: BookKind
     type: sp.type ?? "",
     q: (sp.q ?? "").trim().slice(0, 80),
   };
+}
+
+/** Optional dates for the All / My requests lists: either end can be left open, and none means all time */
+export function parseDates(sp: Record<string, string | undefined>) {
+  const a = isYmd(sp.from) ? sp.from! : "";
+  const b = isYmd(sp.to) ? sp.to! : "";
+  const [from, to] = a && b && a > b ? [b, a] : [a, b];
+  return { from, to, basis: (["approved", "paid"] as const).find((x) => x === sp.basis) ?? ("submitted" as const) };
+}
+
+export function datesWhere({ from, to, basis }: ReturnType<typeof parseDates>): Prisma.RequestWhereInput {
+  if (!from && !to) return {};
+  const range = {
+    ...(from ? { gte: new Date(`${from}T00:00:00`) } : {}),
+    ...(to ? { lt: new Date(new Date(`${to}T00:00:00`).getTime() + 86_400_000) } : {}),
+  };
+  if (basis === "approved") return { status: "APPROVED", completedAt: range };
+  if (basis === "paid") return { settleDate: range };
+  // drafts haven't been submitted, so they go by the day they were started
+  return { OR: [{ submittedAt: range }, { submittedAt: null, createdAt: range }] };
 }
 
 /** Query string for the same report (kind travels as `view` on the Requests page) */
