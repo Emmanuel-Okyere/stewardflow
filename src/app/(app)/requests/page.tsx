@@ -1,8 +1,8 @@
 import Link from "next/link";
 import type { Prisma } from "@prisma/client";
-import { CalendarDays, Plus, Search, FileStack, Banknote, HandCoins } from "lucide-react";
+import { Plus, FileStack, Banknote, HandCoins } from "lucide-react";
 import { requireOrg } from "@/lib/org";
-import { bookPeriods, datesWhere, parseBook, parseDates } from "@/lib/finance-book";
+import { bookPeriods, datesLabel, datesWhere, parseBook, parseDates } from "@/lib/finance-book";
 import { FinanceBook } from "@/components/finance/FinanceBook";
 import { requireUser } from "@/lib/auth";
 import { db, icontains } from "@/lib/db";
@@ -12,10 +12,11 @@ import { Empty, PageHeader } from "@/components/ui";
 import { RequestList } from "@/components/RequestList";
 
 import { SearchSelect } from "@/components/SearchSelect";
-import { DateRangeFields } from "@/components/DateRangeFields";
-import { LiveFilterForm } from "@/components/LiveFilterForm";
+import { FilterBar, FilterField } from "@/components/FilterBar";
+import { plural } from "@/lib/format";
 export const metadata = { title: "Requests" };
 const PAGE = 15;
+const STATUSES = [["PENDING", "In review"], ["APPROVED", "Approved"], ["RETURNED", "Returned"], ["REJECTED", "Declined"], ["DRAFT", "Draft"], ["CANCELLED", "Cancelled"]] as const;
 
 type SP = { scope?: string; status?: string; type?: string; dept?: string; q?: string; page?: string; view?: string } & Record<string, string | undefined>;
 
@@ -53,6 +54,11 @@ export default async function Requests({ searchParams }: { searchParams: Promise
   };
   const qs = (p: number) => link({ page: String(p) });
   const periods = [{ label: "All time", from: "", to: "" }, ...bookPeriods()];
+  const chips = [
+    ["status", STATUSES.find(([v]) => v === sp.status)?.[1]],
+    ["type", types.find((t) => t.key === sp.type)?.name],
+    ["dept", depts.find((d) => d.id === sp.dept)?.name],
+  ].flatMap(([k, label]) => (label ? [{ label, href: link({ [k!]: "", page: "" }) }] : []));
   // the chosen dates stay when switching between All and My requests
   const kept = new URLSearchParams(Object.entries(dates).filter(([k, v]) => v && (k !== "basis" || v !== "submitted"))).toString();
 
@@ -65,49 +71,40 @@ export default async function Requests({ searchParams }: { searchParams: Promise
       />
       <div className="card overflow-hidden">
         <Tabs active={sp.scope === "mine" ? "mine" : "all"} finance={user.canFinance} dates={kept} />
-        <div className="flex items-center gap-1.5 overflow-x-auto px-3 pt-2.5 [scrollbar-width:none]">
-          <CalendarDays size={15} className="mx-1 shrink-0 text-muted" />
-          {periods.map((p) => {
-            const on = p.from === dates.from && p.to === dates.to;
-            return (
-              <Link key={p.label} href={link({ from: p.from, to: p.to, page: "" })} aria-current={on || undefined}
-                className={`shrink-0 whitespace-nowrap rounded-full px-3 py-1 text-xs font-semibold ${on ? "bg-brand-600 text-white" : "bg-canvas text-muted hover:bg-brand-50 hover:text-ink"}`}>
-                {p.label}
-              </Link>
-            );
-          })}
-        </div>
-        <LiveFilterForm className="flex flex-wrap items-end gap-2 border-b border-line p-3">
-          {sp.scope && <input type="hidden" name="scope" value={sp.scope} />}
-          <label className="relative min-w-[200px] flex-[2_1_220px]">
-            <Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-muted" />
-            <input name="q" defaultValue={sp.q} placeholder="Search requests" className="input !pl-9" />
-          </label>
-          <SearchSelect name="type" defaultValue={sp.type ?? ""} className="input flex-1 sm:!w-auto">
-            <option value="">All types</option>
-            {types.map((t) => <option key={t.id} value={t.key}>{t.name}</option>)}
-          </SearchSelect>
-          <select name="status" defaultValue={sp.status ?? ""} className="input min-w-[8.5rem] flex-1 whitespace-nowrap sm:!w-auto">
-            <option value="">Any status</option>
-            {[["PENDING", "In review"], ["APPROVED", "Approved"], ["RETURNED", "Returned"], ["REJECTED", "Declined"], ["DRAFT", "Draft"], ["CANCELLED", "Cancelled"]].map(([v, l]) => (
-              <option key={v} value={v}>{l}</option>
-            ))}
-          </select>
-          <SearchSelect name="dept" defaultValue={sp.dept ?? ""} className="input flex-1 sm:!w-auto">
-            <option value="">All departments</option>
-            {depts.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
-          </SearchSelect>
-          <div className="grid w-full grid-cols-2 gap-2 md:grid-cols-3 xl:max-w-2xl">
-            <DateRangeFields from={dates.from} to={dates.to} />
-            <label className="col-span-2 text-xs font-semibold text-muted md:col-span-1">By
-              <select name="basis" defaultValue={dates.basis === "submitted" ? "" : dates.basis} className="input mt-1">
-                <option value="">Date raised</option>
-                <option value="approved">Date approved</option>
-                <option value="paid">Date paid or received</option>
-              </select>
-            </label>
+        <FilterBar
+          hidden={{ scope: sp.scope }}
+          q={sp.q ?? ""}
+          placeholder="Search requests"
+          dates={{
+            from: dates.from, to: dates.to, periods, basis: dates.basis === "submitted" ? "" : dates.basis,
+            label: datesLabel(dates.from, dates.to, periods, { submitted: "", approved: "Approved", paid: "Paid" }[dates.basis]),
+            basisOptions: [["", "Date raised"], ["approved", "Date approved"], ["paid", "Date paid or received"]],
+          }}
+          clearHref={link({ type: "", status: "", dept: "", page: "" })}
+          chips={chips}
+          result={plural(total, "request")}
+        >
+          <FilterField label="Status">
+            <select key={sp.status} name="status" defaultValue={sp.status ?? ""} aria-label="Status" className="input">
+              <option value="">Any status</option>
+              {STATUSES.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+            </select>
+          </FilterField>
+          <FilterField label="Type">
+            <SearchSelect key={sp.type} name="type" defaultValue={sp.type ?? ""} aria-label="Type" className="input">
+              <option value="">All types</option>
+              {types.map((t) => <option key={t.id} value={t.key}>{t.name}</option>)}
+            </SearchSelect>
+          </FilterField>
+          <div className="sm:col-span-2">
+            <FilterField label="Department">
+              <SearchSelect key={sp.dept} name="dept" defaultValue={sp.dept ?? ""} aria-label="Department" className="input">
+                <option value="">All departments</option>
+                {depts.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
+              </SearchSelect>
+            </FilterField>
           </div>
-        </LiveFilterForm>
+        </FilterBar>
         {rows.length === 0 ? (
           <Empty title="No requests match" icon={FileStack} />
         ) : (

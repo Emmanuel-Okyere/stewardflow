@@ -1,6 +1,7 @@
 import "server-only";
 import type { Prisma } from "@prisma/client";
 import { db, icontains } from "./db";
+import { date } from "./format";
 import { auditWhere } from "./audit";
 
 /**
@@ -64,6 +65,13 @@ export function parseBook(sp: Record<string, string | undefined>, kind: BookKind
     type: sp.type ?? "",
     q: (sp.q ?? "").trim().slice(0, 80),
   };
+}
+
+/** How the chosen dates read on the date button */
+export function datesLabel(from: string, to: string, periods: { label: string; from: string; to: string }[], by = "") {
+  const p = periods.find((x) => x.from === from && x.to === to)?.label;
+  const text = p ?? (from && to ? (from === to ? date(from) : `${date(from)} – ${date(to)}`) : from ? `From ${date(from)}` : `Until ${date(to)}`);
+  return by && (from || to) ? `${by}: ${text}` : text;
 }
 
 /** Optional dates for the All / My requests lists: either end can be left open, and none means all time */

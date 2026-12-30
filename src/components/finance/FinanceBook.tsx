@@ -1,11 +1,10 @@
 import Link from "next/link";
-import { Download, Printer, Search, CalendarDays, Banknote, HandCoins, Paperclip } from "lucide-react";
+import { Download, Printer, Banknote, HandCoins, Paperclip } from "lucide-react";
 import { db } from "@/lib/db";
 import { accountsLabel, date, deptLabel, money, plural } from "@/lib/format";
-import { BOOK, bookPeriods, bookQuery, loadBook, stage, STAGES, summarize, type BookFilters, type BookRow } from "@/lib/finance-book";
+import { BOOK, bookPeriods, bookQuery, datesLabel, loadBook, stage, STAGES, summarize, type BookFilters, type BookRow } from "@/lib/finance-book";
 import { PAYMENT_METHODS, RECEIPT_METHODS } from "@/lib/documents";
-import { DateRangeFields } from "@/components/DateRangeFields";
-import { LiveFilterForm } from "@/components/LiveFilterForm";
+import { FilterBar, FilterField } from "@/components/FilterBar";
 import { SearchSelect } from "@/components/SearchSelect";
 import { RowLink } from "@/components/RowLink";
 import { StatusBadge } from "@/components/ui";
@@ -36,6 +35,14 @@ export async function FinanceBook({ f, currency }: { f: BookFilters; currency: s
   const barTotal = stages.reduce((n, x) => n + x.amount, 0) || 1;
   const noun = s.count === 1 ? book.noun[0] : book.noun[1];
 
+  const chips = ([
+    ["status", f.status && book.status.find(([v]) => v === f.status)?.[1]],
+    ["type", types.find((t) => t.key === f.type)?.name],
+    ["dept", depts.find((d) => d.id === f.dept)?.name],
+    ["account", accounts.find((a) => a.id === f.account)?.name],
+    ["method", f.method],
+  ] as const).flatMap(([k, label]) => (label ? [{ label, href: `/requests?${bookQuery(f, { [k]: "" })}` }] : []));
+
   const sentence =
     s.count === 0
       ? `No ${book.noun[1]} for ${period ? `${period[0]!.toLowerCase()}${period.slice(1)}${single ? ` (${date(f.from)})` : ""}` : range}.`
@@ -46,48 +53,40 @@ export async function FinanceBook({ f, currency }: { f: BookFilters; currency: s
   return (
     <div>
       {/* Period + filters */}
-      <div className="border-b border-line">
-        <div className="flex items-center gap-1.5 overflow-x-auto px-3 py-2.5 [scrollbar-width:none]">
-          <CalendarDays size={15} className="mx-1 shrink-0 text-muted" />
-          {bookPeriods().map((p) => (
-            <Link key={p.label} href={`/requests?${bookQuery(f, { from: p.from, to: p.to })}`}
-              className={`shrink-0 whitespace-nowrap rounded-full px-3 py-1 text-xs font-semibold ${p.from === f.from && p.to === f.to ? "bg-brand-600 text-white" : "bg-canvas text-muted hover:bg-brand-50 hover:text-ink"}`}>
-              {p.label}
-            </Link>
-          ))}
+      <FilterBar
+        hidden={{ view: income ? "income" : "expenses" }}
+        q={f.q}
+        placeholder="Search title, ref, name or cheque no."
+        dates={{
+          from: f.from, to: f.to, periods: bookPeriods(), basis: f.basis, basisOptions: Object.entries(book.basis),
+          label: datesLabel(f.from, f.to, bookPeriods(), f.basis === "submitted" ? "" : book.basis[f.basis].replace("Date ", "").replace(/^./, (c) => c.toUpperCase())),
+        }}
+        clearHref={`/requests?${bookQuery(f, { status: "", dept: "", account: "", method: "", type: "" })}`}
+        chips={chips}
+        result={`${s.count} ${noun}`}
+      >
+        <FilterField label="Status">
+          <select key={f.status} name="status" defaultValue={f.status} aria-label="Status" className="input">{book.status.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select>
+        </FilterField>
+        <FilterField label="Method">
+          <select key={f.method} name="method" defaultValue={f.method} aria-label="Method" className="input"><option value="">Any method</option>{(income ? RECEIPT_METHODS : PAYMENT_METHODS).map((m) => <option key={m}>{m}</option>)}</select>
+        </FilterField>
+        {accounts.length > 0 && (
+          <FilterField label={income ? "Paid into" : "Paid from"}>
+            <select key={f.account} name="account" defaultValue={f.account} aria-label="Account" className="input"><option value="">All accounts</option>{accounts.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}</select>
+          </FilterField>
+        )}
+        {types.length > 1 && (
+          <FilterField label="Type">
+            <select key={f.type} name="type" defaultValue={f.type} aria-label="Type" className="input"><option value="">All types</option>{types.map((t) => <option key={t.key} value={t.key}>{t.name}</option>)}</select>
+          </FilterField>
+        )}
+        <div className="sm:col-span-2">
+          <FilterField label="Department">
+            <SearchSelect key={f.dept} name="dept" defaultValue={f.dept} aria-label="Department" className="input"><option value="">All departments</option>{depts.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}</SearchSelect>
+          </FilterField>
         </div>
-        <LiveFilterForm className="grid grid-cols-2 gap-2 px-3 pb-3 md:grid-cols-4 xl:grid-cols-6">
-          <input type="hidden" name="view" value={income ? "income" : "expenses"} />
-          <label className="col-span-2 relative md:col-span-4 xl:col-span-2">
-            <span className="sr-only">Search</span>
-            <Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-muted" />
-            <input name="q" defaultValue={f.q} placeholder="Search title, ref, name or cheque no." className="input !pl-9" />
-          </label>
-          <DateRangeFields from={f.from} to={f.to} />
-          <label className="text-xs font-semibold text-muted">By
-            <select name="basis" defaultValue={f.basis} className="input mt-1">{Object.entries(book.basis).map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select>
-          </label>
-          <label className="text-xs font-semibold text-muted">Status
-            <select name="status" defaultValue={f.status} className="input mt-1">{book.status.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select>
-          </label>
-          <div className="text-xs font-semibold text-muted">Department
-            <div className="mt-1"><SearchSelect name="dept" defaultValue={f.dept} className="input"><option value="">All departments</option>{depts.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}</SearchSelect></div>
-          </div>
-          {accounts.length > 0 && (
-            <label className="text-xs font-semibold text-muted">{income ? "Paid into" : "Paid from"}
-              <select name="account" defaultValue={f.account} className="input mt-1"><option value="">All accounts</option>{accounts.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}</select>
-            </label>
-          )}
-          <label className="text-xs font-semibold text-muted">Method
-            <select name="method" defaultValue={f.method} className="input mt-1"><option value="">Any method</option>{(income ? RECEIPT_METHODS : PAYMENT_METHODS).map((m) => <option key={m}>{m}</option>)}</select>
-          </label>
-          {types.length > 1 && (
-            <label className="text-xs font-semibold text-muted">Type
-              <select name="type" defaultValue={f.type} className="input mt-1"><option value="">All types</option>{types.map((t) => <option key={t.key} value={t.key}>{t.name}</option>)}</select>
-            </label>
-          )}
-        </LiveFilterForm>
-      </div>
+      </FilterBar>
 
       {/* Summary */}
       <div className="border-b border-line p-4 sm:p-5">

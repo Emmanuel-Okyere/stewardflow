@@ -6,7 +6,7 @@ import { usePathname, useRouter } from "next/navigation";
  * A GET filter form that applies itself: typing updates the results after a short pause,
  * dropdowns apply as soon as they change. Enter still works.
  */
-export function LiveFilterForm({ children, className = "" }: { children: ReactNode; className?: string }) {
+export function LiveFilterForm({ children, className = "", dim = true }: { children: ReactNode; className?: string; dim?: boolean }) {
   const form = useRef<HTMLFormElement>(null);
   const router = useRouter();
   const pathname = usePathname();
@@ -21,6 +21,10 @@ export function LiveFilterForm({ children, className = "" }: { children: ReactNo
     startTransition(() => router.replace(qs ? `${pathname}?${qs}` : pathname, { scroll: false }));
   };
 
+  const latest = useRef(apply);
+  latest.current = apply;
+
+  // set up once: a redraw (e.g. a window in the form closing) mustn't cancel a change that's about to apply
   useEffect(() => {
     const el = form.current;
     if (!el) return;
@@ -28,7 +32,7 @@ export function LiveFilterForm({ children, className = "" }: { children: ReactNo
       clearTimeout(timer.current);
       const t = e.target as HTMLInputElement;
       const typing = t.tagName === "INPUT" && t.type !== "hidden" && !t.hasAttribute("data-search-select");
-      timer.current = setTimeout(apply, typing ? 300 : 0);
+      timer.current = setTimeout(() => latest.current(), typing ? 300 : 0);
     };
     el.addEventListener("input", onInput);
     el.addEventListener("change", onInput);
@@ -37,13 +41,13 @@ export function LiveFilterForm({ children, className = "" }: { children: ReactNo
       el.removeEventListener("change", onInput);
       clearTimeout(timer.current);
     };
-  }); // eslint-disable-line react-hooks/exhaustive-deps
+  }, []);
 
   return (
     <form
       ref={form}
       onSubmit={(e) => { e.preventDefault(); clearTimeout(timer.current); apply(); }}
-      className={`${className} transition-opacity ${pending ? "opacity-70" : ""}`}
+      className={dim ? `${className} transition-opacity ${pending ? "opacity-70" : ""}` : className}
       aria-busy={pending}
     >
       {children}
