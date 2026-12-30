@@ -5,7 +5,7 @@ import { toCsv } from "@/lib/analytics";
 import { accountsLabel, deptLabel, money } from "@/lib/format";
 import { auditChecks, loadAuditRequests, parseFilters } from "@/lib/audit";
 
-/** The Audit register as a spreadsheet (CSV opens in Excel / Google Sheets), with the checks in the last column */
+/** The Audit list of requests as a spreadsheet (CSV opens in Excel / Google Sheets), with the checks in the last column */
 export async function GET(req: Request) {
   const user = await getCurrentUser();
   if (!user?.canAudit) return new NextResponse("Forbidden", { status: 403 });

@@ -9,6 +9,7 @@ import { db, icontains } from "@/lib/db";
 import { visibleRequestsWhere } from "@/lib/access";
 import { requestListInclude } from "@/lib/queries";
 import { Empty, PageHeader } from "@/components/ui";
+import { Pager } from "@/components/Pager";
 import { RequestList } from "@/components/RequestList";
 
 import { SearchSelect } from "@/components/SearchSelect";
@@ -47,7 +48,6 @@ export default async function Requests({ searchParams }: { searchParams: Promise
       orderBy: { name: "asc" },
     }),
   ]);
-  const pages = Math.max(1, Math.ceil(total / PAGE));
   const link = (extra: SP) => {
     const u = new URLSearchParams(Object.entries({ ...sp, ...extra }).filter(([, v]) => v) as [string, string][]);
     return u.size ? `/requests?${u}` : "/requests";
@@ -110,19 +110,7 @@ export default async function Requests({ searchParams }: { searchParams: Promise
         ) : (
           <RequestList rows={rows} basis={dates.from || dates.to ? dates.basis : "submitted"} />
         )}
-        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-line px-4 py-3 text-sm">
-          <span className="text-muted">{total} request{total === 1 ? "" : "s"} · page {page} of {pages}</span>
-          <div className="flex gap-1">
-            {[["First", 1], ["Previous", page - 1], ["Next", page + 1], ["Last", pages]].map(([l, p]) => {
-              const disabled = (p as number) < 1 || (p as number) > pages || p === page;
-              return disabled ? (
-                <span key={l} className="rounded-lg border border-line px-3 py-1.5 text-muted/50">{l}</span>
-              ) : (
-                <Link key={l} href={qs(p as number)} className="rounded-lg border border-line px-3 py-1.5 font-semibold text-brand-600 hover:bg-brand-50">{l}</Link>
-              );
-            })}
-          </div>
-        </div>
+        <Pager page={page} size={PAGE} total={total} noun="request" href={qs} />
       </div>
     </>
   );

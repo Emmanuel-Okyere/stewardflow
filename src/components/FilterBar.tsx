@@ -12,11 +12,13 @@ type Period = { label: string; from: string; to: string };
  * window (a sheet from the bottom on phones) and apply as they're changed.
  */
 export function FilterBar({
-  hidden, q, placeholder, dates, clearHref, chips, result, children,
+  hidden = {}, q = "", placeholder = "Search", lead, dates, clearHref, chips, result, children,
 }: {
-  hidden: Record<string, string | undefined>;
-  q: string;
-  placeholder: string;
+  hidden?: Record<string, string | undefined>;
+  q?: string;
+  placeholder?: string;
+  /** shown on the left in place of the search box */
+  lead?: ReactNode;
   dates: { from: string; to: string; label: string; periods: Period[]; basis: string; basisOptions: [string, string][] };
   clearHref: string;
   /** the filters in use, each with a link that takes it off */
@@ -43,12 +45,12 @@ export function FilterBar({
     <div className="border-b border-line p-3">
       <LiveFilterForm dim={false} className="group/f">
         {Object.entries(hidden).map(([k, v]) => v && <input key={k} type="hidden" name={k} value={v} />)}
-        <div className="flex flex-wrap gap-2 transition-opacity group-aria-busy/f:opacity-70 sm:flex-nowrap">
-          <label className="relative w-full sm:w-auto sm:flex-1">
+        <div className={`flex flex-wrap items-center gap-2 transition-opacity group-aria-busy/f:opacity-70 ${lead ? "lg:flex-nowrap" : "sm:flex-nowrap"}`}>
+          {lead ? <div className="w-full min-w-0 lg:w-auto lg:flex-1">{lead}</div> : <label className="relative w-full sm:w-auto sm:flex-1">
             <span className="sr-only">Search</span>
             <Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-muted" />
             <input name="q" defaultValue={q} placeholder={placeholder} className="input !pl-9" />
-          </label>
+          </label>}
           <button type="button" onClick={() => setOpen("dates")} aria-haspopup="dialog" aria-expanded={open === "dates"} className={`${button} flex-1 sm:!w-auto sm:flex-none`}>
             <CalendarDays size={16} className="shrink-0 text-brand-600" />
             <span className="min-w-0 flex-1 truncate">{dates.label}</span>
@@ -100,7 +102,7 @@ export function FilterBar({
 }
 
 /** Stays in the form while closed, so what's chosen inside is always part of the filter */
-function Sheet({ title, open, onClose, result, extra, children }: { title: string; open: boolean; onClose: () => void; result: string; extra?: ReactNode; children: ReactNode }) {
+function Sheet({ title, open, onClose, result, extra, children }: { title: string; open: boolean; onClose: () => void; result?: string; extra?: ReactNode; children: ReactNode }) {
   const x = useRef<HTMLButtonElement>(null);
   const latest = useRef(onClose);
   latest.current = onClose;
@@ -124,12 +126,25 @@ function Sheet({ title, open, onClose, result, extra, children }: { title: strin
           <button ref={x} type="button" onClick={onClose} aria-label="Close" className="grid h-9 w-9 place-items-center rounded-lg text-muted hover:bg-canvas hover:text-ink"><X size={18} /></button>
         </div>
         <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-5">{children}</div>
-        <div className="flex justify-end gap-2 border-t border-line px-5 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
+        {result && <div className="flex justify-end gap-2 border-t border-line px-5 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
           {extra}
           <button type="button" onClick={onClose} className="btn-primary flex-1 sm:flex-none">Show {result}</button>
-        </div>
+        </div>}
       </div>
     </div>
+  );
+}
+
+/** A button that opens a window with anything in it; following a link inside closes it */
+export function SheetButton({ label, icon, title, children }: { label: ReactNode; icon: ReactNode; title: string; children: ReactNode }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      <button type="button" onClick={() => setOpen(true)} aria-haspopup="dialog" aria-expanded={open} className="btn-secondary !py-2">{icon} {label}</button>
+      <div className="contents" onClick={(e) => { if ((e.target as HTMLElement).closest("a")) setOpen(false); }}>
+        <Sheet title={title} open={open} onClose={() => setOpen(false)}>{children}</Sheet>
+      </div>
+    </>
   );
 }
 

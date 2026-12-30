@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
-import { Download, Printer, Sparkles, Bookmark, X, ArrowUpRight, SlidersHorizontal } from "lucide-react";
+import { Download, Printer, Sparkles, Bookmark, X, ArrowUpRight } from "lucide-react";
 import { requireUser } from "@/lib/auth";
 import { requireOrg } from "@/lib/org";
 import { db } from "@/lib/db";
@@ -8,7 +8,8 @@ import { date, money } from "@/lib/format";
 import { presets, BASIS_LABEL } from "@/lib/audit";
 import { DIMENSIONS, headline, MEASURES, parseReport, reportQuery, runReport, templates, type ReportParams } from "@/lib/reports";
 import { PageHeader, Empty } from "@/components/ui";
-import { LiveFilterForm } from "@/components/LiveFilterForm";
+import { FilterBar, FilterField, SheetButton } from "@/components/FilterBar";
+import { datesLabel } from "@/lib/finance-book";
 import { SearchSelect } from "@/components/SearchSelect";
 import { ActionForm } from "@/components/ActionForm";
 import { SubmitButton } from "@/components/SubmitButton";
@@ -43,9 +44,16 @@ export default async function Reports({ searchParams }: { searchParams: Promise<
     const qs = new URLSearchParams(Object.entries({ ...base, [p.by === "account" ? "account" : "dept"]: id }).filter(([, v]) => v) as [string, string][]);
     return `/audit?${qs}`;
   };
-  const sel = (name: keyof ReportParams, value: string, opts: [string, string][], extra = "") => (
-    <select name={name} defaultValue={value} className={`input mt-1 ${extra}`}>{opts.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select>
+  const sel = (name: keyof ReportParams, label: string, value: string, opts: [string, string][]) => (
+    <select key={`${name}-${value}`} name={name} defaultValue={value} aria-label={label} className="input">{opts.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select>
   );
+  const periods = presets();
+  const chips = ([
+    ["account", accounts.find((a) => a.id === p.account)?.name],
+    ["kind", p.kind && (p.kind === "EXPENSE" ? "Expenses only" : "Income only")],
+    ["type", types.find((t) => t.key === p.type)?.name],
+    ["dept", depts.find((d) => d.id === p.dept)?.name],
+  ] as const).flatMap(([k, label]) => (label ? [{ label, href: `/reports?${reportQuery(p, { [k]: "" })}` }] : []));
 
   const savedList = (
     <>
@@ -84,68 +92,56 @@ export default async function Reports({ searchParams }: { searchParams: Promise<
       />
 
       {/* Ready-made questions and saved reports */}
-      <section className="mb-6 grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,1fr)_340px]">
-        <div className="card min-w-0 overflow-hidden p-4">
-          <h2 className="mb-2.5 flex items-center gap-2 text-sm font-bold"><Sparkles size={16} className="text-brand-600" /> Common questions</h2>
-          <div className="-mx-4 flex gap-1.5 overflow-x-auto px-4 pb-1 [scrollbar-width:none] sm:mx-0 sm:flex-wrap sm:overflow-visible sm:px-0 sm:pb-0">
+      <div className="mb-3 flex flex-wrap gap-2">
+        <SheetButton title="Common questions" label="Common questions" icon={<Sparkles size={16} className="text-brand-600" />}>
+          <ul className="space-y-1.5">
             {templates(Number(p.to.slice(0, 4))).map((t) => {
               const tq = reportQuery(parseReport(Object.fromEntries(Object.entries(t.p).map(([k, v]) => [k, String(v)]))));
               const on = tq === q;
               return (
-                <Link key={t.q} href={`/reports?${tq}`} className={`shrink-0 whitespace-nowrap rounded-full px-3 py-1.5 text-xs font-semibold sm:shrink sm:whitespace-normal ${on ? "bg-brand-600 text-white" : "bg-canvas text-ink hover:bg-brand-50"}`}>
-                  {t.q}
-                </Link>
+                <li key={t.q}>
+                  <Link href={`/reports?${tq}`} aria-current={on || undefined}
+                    className={`block rounded-xl border px-3.5 py-2.5 text-sm font-semibold ${on ? "border-brand-600 bg-brand-50 text-brand-700" : "border-line hover:border-brand-500 hover:bg-brand-50/50"}`}>
+                    {t.q}
+                  </Link>
+                </li>
               );
             })}
-          </div>
-        </div>
-        <details className="card group p-4 lg:hidden" open={saved.some((x) => x.params === q) || undefined}>
-          <summary className="flex cursor-pointer list-none items-center gap-2 text-sm font-bold">
-            <Bookmark size={16} className="text-brand-600" /> Saved reports
-            <span className="ml-auto text-xs font-semibold text-muted">{saved.length}<span className="group-open:hidden"> · show</span></span>
-          </summary>
-          <div className="mt-2.5">{savedList}</div>
-        </details>
-        <div className="card hidden p-4 lg:block">
-          <h2 className="mb-2.5 flex items-center gap-2 text-sm font-bold"><Bookmark size={16} className="text-brand-600" /> Saved reports</h2>
+          </ul>
+        </SheetButton>
+        <SheetButton title="Saved reports" label={`Saved${saved.length ? ` (${saved.length})` : ""}`} icon={<Bookmark size={16} className="text-brand-600" />}>
           {savedList}
-        </div>
-      </section>
+        </SheetButton>
+      </div>
 
       {/* Builder */}
-      <section className="card mb-6 overflow-hidden">
-        <div className="flex flex-wrap items-center gap-1.5 border-b border-line px-3 py-2.5">
-          <SlidersHorizontal size={15} className="mx-1 text-muted" />
-          {presets(new Date()).map((x) => (
-            <Link key={x.label} href={`/reports?${reportQuery(p, { from: x.from, to: x.to })}`}
-              className={`rounded-full px-3 py-1 text-xs font-semibold ${x.from === p.from && x.to === p.to ? "bg-brand-600 text-white" : "bg-canvas text-muted hover:bg-brand-50 hover:text-ink"}`}>
-              {x.label}
-            </Link>
-          ))}
-        </div>
-        <LiveFilterForm className="grid grid-cols-2 gap-2 p-3 lg:grid-cols-4">
-          <label className="col-span-2 text-xs font-semibold text-muted lg:col-span-1">Show{sel("measure", p.measure, Object.entries(MEASURES).map(([k, v]) => [k, v.label]), "font-semibold text-ink")}</label>
-          <label className="text-xs font-semibold text-muted">Group by{sel("by", p.by, Object.entries(DIMENSIONS))}</label>
-          <label className="text-xs font-semibold text-muted">Split columns by{sel("split", p.split, [["", "Nothing"], ...Object.entries(DIMENSIONS).filter(([k]) => k !== p.by)])}</label>
-          <label className="text-xs font-semibold text-muted">From<input type="date" name="from" defaultValue={p.from} max={p.to} className="input mt-1" /></label>
-          <label className="text-xs font-semibold text-muted">To<input type="date" name="to" defaultValue={p.to} min={p.from} className="input mt-1" /></label>
-          <details className="col-span-2 lg:col-span-4" open={!p.autoBasis || !!(p.account || p.kind || p.dept || p.type) || undefined}>
-            <summary className="cursor-pointer list-none py-1 text-xs font-semibold text-brand-600">
-              More filters{[!p.autoBasis, p.account, p.kind, p.dept, p.type].filter(Boolean).length ? ` (${[!p.autoBasis, p.account, p.kind, p.dept, p.type].filter(Boolean).length} in use)` : ""}
-            </summary>
-            <div className="mt-1 grid grid-cols-2 gap-2 lg:grid-cols-4">
-          <label className="text-xs font-semibold text-muted">Date to use{sel("basis", p.autoBasis ? "" : p.basis, [["", `Automatic (${BASIS_LABEL[m.basis].toLowerCase()})`], ...Object.entries(BASIS_LABEL)])}</label>
-          {accounts.length > 0 && <label className="text-xs font-semibold text-muted">Account{sel("account", p.account, [["", "All accounts"], ...accounts.map((a) => [a.id, a.name] as [string, string])])}</label>}
-          <label className="text-xs font-semibold text-muted">Money{sel("kind", p.kind, [["", "Expenses and income"], ["EXPENSE", "Expenses only"], ["INCOME", "Income only"]])}</label>
-          <div className="text-xs font-semibold text-muted">Department
-            <div className="mt-1"><SearchSelect name="dept" defaultValue={p.dept} className="input"><option value="">All departments</option>{depts.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}</SearchSelect></div>
-          </div>
-          <div className="text-xs font-semibold text-muted">Request type
-            <div className="mt-1"><SearchSelect name="type" defaultValue={p.type} className="input"><option value="">All types</option>{types.map((t) => <option key={t.key} value={t.key}>{t.name}</option>)}</SearchSelect></div>
-          </div>
+      <section className="card mb-6 [&>div]:border-b-0">
+        <FilterBar
+          lead={
+            <div className="grid grid-cols-2 gap-2 lg:grid-cols-3">
+              <div className="col-span-2 lg:col-span-1">{sel("measure", "Show", p.measure, Object.entries(MEASURES).map(([k, v]) => [k, v.label]))}</div>
+              {sel("by", "Group by", p.by, Object.entries(DIMENSIONS).map(([k, l]) => [k, `By ${l.toLowerCase()}`]))}
+              {sel("split", "Split columns by", p.split, [["", "No split"], ...Object.entries(DIMENSIONS).filter(([k]) => k !== p.by).map(([k, l]) => [k, `Split by ${l.toLowerCase()}`] as [string, string])])}
             </div>
-          </details>
-        </LiveFilterForm>
+          }
+          dates={{
+            from: p.from, to: p.to, periods, basis: p.autoBasis ? "" : p.basis,
+            basisOptions: [["", `Automatic (${BASIS_LABEL[m.basis].toLowerCase()})`], ...Object.entries(BASIS_LABEL)],
+            label: datesLabel(p.from, p.to, periods, p.autoBasis ? "" : { submitted: "Submitted", approved: "Approved", paid: "Paid" }[p.basis]),
+          }}
+          clearHref={`/reports?${reportQuery(p, { account: "", kind: "", dept: "", type: "" })}`}
+          chips={chips}
+          result="report"
+        >
+          {accounts.length > 0 && <FilterField label="Account">{sel("account", "Account", p.account, [["", "All accounts"], ...accounts.map((a) => [a.id, a.name] as [string, string])])}</FilterField>}
+          <FilterField label="Money">{sel("kind", "Money", p.kind, [["", "Expenses and income"], ["EXPENSE", "Expenses only"], ["INCOME", "Income only"]])}</FilterField>
+          <FilterField label="Request type">
+            <SearchSelect key={p.type} name="type" defaultValue={p.type} aria-label="Request type" className="input"><option value="">All types</option>{types.map((t) => <option key={t.key} value={t.key}>{t.name}</option>)}</SearchSelect>
+          </FilterField>
+          <FilterField label="Department">
+            <SearchSelect key={p.dept} name="dept" defaultValue={p.dept} aria-label="Department" className="input"><option value="">All departments</option>{depts.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}</SearchSelect>
+          </FilterField>
+        </FilterBar>
       </section>
 
       {/* Result */}

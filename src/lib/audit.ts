@@ -35,14 +35,17 @@ export const STATUS_OPTIONS: [string, string][] = [
 ];
 
 const ymd = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
-const isYmd = (v?: string) => !!v && /^\d{4}-\d{2}-\d{2}$/.test(v) && !Number.isNaN(new Date(v).getTime());
+// years before 2000 are half-typed ones, e.g. 0002
+const isYmd = (v?: string) => !!v && /^2\d{3}-\d{2}-\d{2}$/.test(v) && !Number.isNaN(new Date(v).getTime());
 
 export function parseFilters(sp: Record<string, string | undefined>): AuditFilters {
   const now = new Date();
-  const basis = (["submitted", "approved", "paid"] as const).find((b) => b === sp.basis) ?? "submitted";
+  const a = isYmd(sp.from) ? sp.from! : `${now.getFullYear()}-01-01`;
+  const b = isYmd(sp.to) ? sp.to! : ymd(now);
+  const basis = (["submitted", "approved", "paid"] as const).find((x) => x === sp.basis) ?? "submitted";
   return {
-    from: isYmd(sp.from) ? sp.from! : `${now.getFullYear()}-01-01`,
-    to: isYmd(sp.to) ? sp.to! : ymd(now),
+    from: a <= b ? a : b,
+    to: a <= b ? b : a,
     basis,
     status: STATUS_OPTIONS.some(([v]) => v === sp.status) ? sp.status! : "",
     kind: sp.kind === "EXPENSE" || sp.kind === "INCOME" ? sp.kind : "",

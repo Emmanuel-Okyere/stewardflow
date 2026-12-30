@@ -46,17 +46,20 @@ export type ReportParams = {
 };
 
 const ymd = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
-const isYmd = (v?: string) => !!v && /^\d{4}-\d{2}-\d{2}$/.test(v) && !Number.isNaN(new Date(v).getTime());
+// years before 2000 are half-typed ones, e.g. 0002
+const isYmd = (v?: string) => !!v && /^2\d{3}-\d{2}-\d{2}$/.test(v) && !Number.isNaN(new Date(v).getTime());
 
 export function parseReport(sp: Record<string, string | undefined>): ReportParams {
   const measure = (sp.measure && sp.measure in MEASURES ? sp.measure : "paid") as Measure;
   const by = (sp.by && sp.by in DIMENSIONS ? sp.by : "account") as Dimension;
   const split = (sp.split && sp.split in DIMENSIONS && sp.split !== by ? sp.split : "") as Dimension | "";
   const now = new Date();
+  const a = isYmd(sp.from) ? sp.from! : `${now.getFullYear()}-01-01`;
+  const b = isYmd(sp.to) ? sp.to! : ymd(now);
   return {
     measure, by, split,
-    from: isYmd(sp.from) ? sp.from! : `${now.getFullYear()}-01-01`,
-    to: isYmd(sp.to) ? sp.to! : ymd(now),
+    from: a <= b ? a : b,
+    to: a <= b ? b : a,
     // the natural date for the measure unless the person picked one
     basis: (["submitted", "approved", "paid"] as const).find((b) => b === sp.basis) ?? MEASURES[measure].basis,
     autoBasis: !(["submitted", "approved", "paid"] as const).some((b) => b === sp.basis),

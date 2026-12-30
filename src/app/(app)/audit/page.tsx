@@ -11,7 +11,9 @@ import {
   auditChecks, auditTotals, basisDate, BASIS_LABEL, filterQuery, loadAuditRequests, parseFilters, presets, STATUS_OPTIONS, type Check,
 } from "@/lib/audit";
 import { PageHeader, StatusBadge, Empty } from "@/components/ui";
-import { LiveFilterForm } from "@/components/LiveFilterForm";
+import { FilterBar, FilterField } from "@/components/FilterBar";
+import { Pager } from "@/components/Pager";
+import { datesLabel } from "@/lib/finance-book";
 import { SearchSelect } from "@/components/SearchSelect";
 import { RowLink } from "@/components/RowLink";
 
@@ -23,13 +25,14 @@ const LEVEL = {
   info: { Icon: Info, dot: "bg-sky-500", chip: "bg-sky-50 text-sky-700" },
 } as const;
 
-const SHOW_ROWS = 300;
+const PAGE = 25;
 
 export default async function AuditPage({ searchParams }: { searchParams: Promise<Record<string, string | undefined>> }) {
   const user = await requireUser();
   if (!user.canAudit) redirect("/dashboard");
   const org = await requireOrg();
-  const f = parseFilters(await searchParams);
+  const sp = await searchParams;
+  const f = parseFilters(sp);
   const fmt = (n: number) => money(n, org.currency);
   const t = { voucherLimit: org.voucherLimit, sdaThreshold: org.sdaThreshold };
 
@@ -44,6 +47,16 @@ export default async function AuditPage({ searchParams }: { searchParams: Promis
   const flagged = checks.filter((c) => c.items.length);
   const q = filterQuery(f);
   const range = `${date(f.from)} – ${date(f.to)}`;
+
+  // the list is shown a page at a time; the totals, checks, print pack and spreadsheet always cover everything
+  const page = Math.min(Math.max(1, Math.floor(Number(sp.page)) || 1), Math.max(1, Math.ceil(rows.length / PAGE)));
+  const chips = ([
+    ["status", f.status && STATUS_OPTIONS.find(([v]) => v === f.status)?.[1]],
+    ["kind", f.kind && (f.kind === "EXPENSE" ? "Expenses only" : "Income only")],
+    ["type", types.find((x) => x.key === f.type)?.name],
+    ["account", accounts.find((a) => a.id === f.account)?.name],
+    ["dept", depts.find((d) => d.id === f.dept)?.name],
+  ] as const).flatMap(([k, label]) => (label ? [{ label, href: `/audit?${filterQuery({ ...f, [k]: "" })}` }] : []));
 
   const tiles = [
     { label: "Requests", value: String(totals.count), sub: `${totals.inReview} still in review`, Icon: FileStack },
@@ -66,54 +79,44 @@ export default async function AuditPage({ searchParams }: { searchParams: Promis
       />
 
       {/* Filters */}
-      <div className="card mb-6 overflow-hidden">
-        <div className="flex flex-wrap gap-1.5 border-b border-line px-3 py-2.5">
-          {presets().map((p) => {
-            const on = p.from === f.from && p.to === f.to;
-            return (
-              <Link
-                key={p.label}
-                href={`/audit?${filterQuery({ ...f, from: p.from, to: p.to })}`}
-                className={`rounded-full px-3 py-1 text-xs font-semibold ${on ? "bg-brand-600 text-white" : "bg-canvas text-muted hover:bg-brand-50 hover:text-ink"}`}
-              >
-                {p.label}
-              </Link>
-            );
-          })}
-        </div>
-        <LiveFilterForm className="grid gap-2 p-3 sm:grid-cols-2 lg:grid-cols-[repeat(4,minmax(0,1fr))]">
-          <label className="text-xs font-semibold text-muted">From<input type="date" name="from" defaultValue={f.from} max={f.to} className="input mt-1" /></label>
-          <label className="text-xs font-semibold text-muted">To<input type="date" name="to" defaultValue={f.to} min={f.from} className="input mt-1" /></label>
-          <label className="text-xs font-semibold text-muted">Use
-            <select name="basis" defaultValue={f.basis} className="input mt-1">
-              {Object.entries(BASIS_LABEL).map(([v, l]) => <option key={v} value={v}>{l}</option>)}
-            </select>
-          </label>
-          <label className="text-xs font-semibold text-muted">Status
-            <select name="status" defaultValue={f.status} className="input mt-1">
+      <div className="card mb-6 [&>div]:border-b-0">
+        <FilterBar
+          lead={<p className="px-1 text-sm font-semibold"><span className="text-ink">{plural(rows.length, "request")}</span> <span className="font-normal text-muted">· {range}</span></p>}
+          dates={{
+            from: f.from, to: f.to, periods: presets(), basis: f.basis, basisOptions: Object.entries(BASIS_LABEL),
+            label: datesLabel(f.from, f.to, presets(), { submitted: "", approved: "Approved", paid: "Paid" }[f.basis]),
+          }}
+          clearHref={`/audit?${filterQuery({ ...f, status: "", kind: "", type: "", dept: "", account: "" })}`}
+          chips={chips}
+          result={plural(rows.length, "request")}
+        >
+          <FilterField label="Status">
+            <select key={f.status} name="status" defaultValue={f.status} aria-label="Status" className="input">
               {STATUS_OPTIONS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
             </select>
-          </label>
-          <label className="text-xs font-semibold text-muted">Money
-            <select name="kind" defaultValue={f.kind} className="input mt-1">
+          </FilterField>
+          <FilterField label="Money">
+            <select key={f.kind} name="kind" defaultValue={f.kind} aria-label="Money" className="input">
               <option value="">Expenses and income</option><option value="EXPENSE">Expenses only</option><option value="INCOME">Income only</option>
             </select>
-          </label>
-          <div className="text-xs font-semibold text-muted">Type
-            <div className="mt-1"><SearchSelect name="type" defaultValue={f.type} className="input"><option value="">All types</option>{types.map((x) => <option key={x.key} value={x.key}>{x.name}</option>)}</SearchSelect></div>
-          </div>
+          </FilterField>
+          <FilterField label="Type">
+            <SearchSelect key={f.type} name="type" defaultValue={f.type} aria-label="Type" className="input"><option value="">All types</option>{types.map((x) => <option key={x.key} value={x.key}>{x.name}</option>)}</SearchSelect>
+          </FilterField>
           {accounts.length > 0 && (
-            <label className="text-xs font-semibold text-muted">Account
-              <select name="account" defaultValue={f.account} className="input mt-1">
+            <FilterField label="Account">
+              <select key={f.account} name="account" defaultValue={f.account} aria-label="Account" className="input">
                 <option value="">All accounts</option>
                 {accounts.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
               </select>
-            </label>
+            </FilterField>
           )}
-          <div className={`text-xs font-semibold text-muted ${accounts.length ? "" : "sm:col-span-2"}`}>Department
-            <div className="mt-1"><SearchSelect name="dept" defaultValue={f.dept} className="input"><option value="">All departments</option>{depts.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}</SearchSelect></div>
+          <div className="sm:col-span-2">
+            <FilterField label="Department">
+              <SearchSelect key={f.dept} name="dept" defaultValue={f.dept} aria-label="Department" className="input"><option value="">All departments</option>{depts.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}</SearchSelect>
+            </FilterField>
           </div>
-        </LiveFilterForm>
+        </FilterBar>
       </div>
 
       {/* Totals */}
@@ -147,7 +150,7 @@ export default async function AuditPage({ searchParams }: { searchParams: Promis
           <form action="/print/audit" method="get" target="_blank" className="mt-4 space-y-3">
             {Object.entries(f).map(([k, v]) => v && <input key={k} type="hidden" name={k} value={v} />)}
             {[
-              ["register", "Register of all requests", "One list with totals, by department and type", true],
+              ["register", "List of all requests", "One list with totals, by department and type", true],
               ["summary", "Record of each request", "Details, items, approvals and signatures", true],
               ["forms", "Printed forms", "Request forms, vouchers and honour certificates (approved only)", true],
               ["flagged", "Only requests the checks flagged", "Leave unticked to include everything", false],
@@ -175,10 +178,10 @@ export default async function AuditPage({ searchParams }: { searchParams: Promis
         </section>
       </div>
 
-      {/* Register */}
-      <section className="card overflow-hidden">
+      {/* The requests themselves */}
+      <section id="requests" className="card scroll-mt-20 overflow-hidden lg:scroll-mt-6">
         <div className="flex flex-wrap items-center gap-2 border-b border-line px-5 py-3.5">
-          <h2 className="font-bold">Register</h2>
+          <h2 className="font-bold">Requests in this period</h2>
           <span className="text-xs text-muted">listed by {BASIS_LABEL[f.basis].toLowerCase()}</span>
         </div>
         {rows.length === 0 ? (
@@ -194,7 +197,7 @@ export default async function AuditPage({ searchParams }: { searchParams: Promis
                 </tr>
               </thead>
               <tbody className="divide-y divide-line">
-                {rows.slice(0, SHOW_ROWS).map((r) => {
+                {rows.slice((page - 1) * PAGE, page * PAGE).map((r) => {
                   const income = r.type.category === "INCOME";
                   const flaggedHere = flagged.filter((c) => c.items.some((i) => i.id === r.id));
                   return (
@@ -222,13 +225,9 @@ export default async function AuditPage({ searchParams }: { searchParams: Promis
                 })}
               </tbody>
             </table>
-            {rows.length > SHOW_ROWS && (
-              <p className="border-t border-line px-5 py-3 text-sm text-muted">
-                Showing the first {SHOW_ROWS} of {rows.length}. The print pack and the spreadsheet include all of them.
-              </p>
-            )}
           </div>
         )}
+        {rows.length > 0 && <Pager page={page} size={PAGE} total={rows.length} noun="request" href={(p) => `/audit?${filterQuery(f, { page: String(p) })}#requests`} />}
       </section>
     </>
   );

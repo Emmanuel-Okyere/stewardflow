@@ -143,10 +143,10 @@ export default async function AuditPack({ searchParams }: { searchParams: Promis
         </div>
       </section>
 
-      {/* Register */}
+      {/* List of requests */}
       {parts.has("register") && rows.length > 0 && (
         <section className="sheet mx-auto mb-6 max-w-[210mm] bg-white p-8 shadow-xl print:p-0">
-          <h2 className="mb-2 text-lg font-extrabold">Register of requests</h2>
+          <h2 className="mb-2 text-lg font-extrabold">Requests in this period</h2>
           <table className="w-full text-[10px] leading-snug">
             <thead>
               <tr className="border-b-2 border-ink text-left uppercase tracking-wide">
