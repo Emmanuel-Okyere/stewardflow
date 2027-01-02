@@ -19,6 +19,7 @@ import { AccountTabs, BankCheckPanel, EntriesPanel, PeriodBar, type AccountTab }
 import { AuxiliaryView } from "@/components/accounts/AuxiliaryView";
 import { auxiliaryAccount } from "@/lib/auxiliary";
 import { fundAccounts, fundKey } from "@/lib/funds";
+import { shortAccountName } from "@/lib/account-names";
 import { FundView } from "@/components/accounts/FundView";
 import { addEntry, deleteEntry, saveOpening } from "./actions";
 
@@ -45,11 +46,13 @@ export default async function Accounts({ searchParams }: { searchParams: Promise
   const maxMonth = thisYear ? now.getMonth() + 1 : year < now.getFullYear() ? 12 : 1;
   const upto = Math.min(Math.max(Number(sp.upto) || maxMonth, 1), 12);
   const [main, aux, funds] = await Promise.all([mainAccount(), auxiliaryAccount(), fundAccounts()]);
-  const FUND_TONES = ["bg-teal-500", "bg-violet-500"];
+  const FUND_TONES = ["bg-teal-500", "bg-violet-500", "bg-sky-500", "bg-amber-500"];
+  const names = [aux, ...funds].flatMap((a) => (a ? [a.name] : []));
+  const short = (n: string) => shortAccountName(n, main?.name ?? null, names);
   const tabs: AccountTab[] = [
-    ...(main ? [{ key: "main", name: main.name, tone: "bg-brand-500" }] : []),
-    ...(aux ? [{ key: "auxiliary", name: aux.name, tone: "bg-orange-500" }] : []),
-    ...funds.map((f, i) => ({ key: fundKey(f), name: f.name, tone: FUND_TONES[i % FUND_TONES.length]! })),
+    ...(main ? [{ key: "main", name: short(main.name), tone: "bg-brand-500" }] : []),
+    ...(aux ? [{ key: "auxiliary", name: short(aux.name), tone: "bg-orange-500" }] : []),
+    ...funds.map((f, i) => ({ key: fundKey(f), name: short(f.name), tone: FUND_TONES[i % FUND_TONES.length]! })),
   ];
   if (sp.account === "auxiliary" && aux) {
     return <AuxiliaryView account={aux} year={year} upto={upto} canEdit={canEnterOfferings(user)} currency={org.currency} tabs={tabs} />;

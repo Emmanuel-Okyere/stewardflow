@@ -2,7 +2,9 @@ import "server-only";
 import { db } from "./db";
 import { r2 } from "./offering-math";
 import { MONTHS } from "./offerings";
-import type { Row } from "./accounts";
+import { mainAccount, type Row } from "./accounts";
+import { auxiliaryAccount } from "./auxiliary";
+import { accountIsFor } from "./account-names";
 
 /**
  * Funds banked separately (WELFARE and SSF sheets): one account each, income and expenditure by month,
@@ -17,18 +19,28 @@ import type { Row } from "./accounts";
 const zeros = () => Array.from({ length: 12 }, () => 0);
 const sum = (xs: number[]) => r2(xs.reduce((a, b) => a + b, 0));
 
-export type FundAccount = { id: string; name: string; details: string | null; departmentId: string; departmentName: string; parts: string[] };
+export type FundAccount = { id: string; name: string; details: string | null; departmentId: string | null; departmentName: string; parts: string[] };
 
-/** Accounts that belong to a department banked separately (Welfare account ↔ Welfare, SSF account ↔ SSF) */
+/**
+ * Every account besides Main and Auxiliary. Those of a department banked separately (Welfare account ↔ Welfare,
+ * SSF account ↔ SSF) also take its records that name no account; any other (Heritage Fund…) has departmentId null
+ * and holds only what was recorded into or paid from it.
+ */
 export async function fundAccounts(): Promise<FundAccount[]> {
-  const [accounts, depts] = await Promise.all([
+  const [accounts, depts, main, aux] = await Promise.all([
     db.paymentAccount.findMany({ where: { isActive: true }, orderBy: [{ sortOrder: "asc" }, { name: "asc" }] }),
     db.department.findMany({ where: { ownDeposit: true }, select: { id: true, name: true, code: true } }),
+    mainAccount(),
+    auxiliaryAccount(),
   ]);
   const out: FundAccount[] = [];
   for (const a of accounts) {
-    const d = depts.find((x) => a.name.toLowerCase().includes(x.name.toLowerCase()) || (x.code && new RegExp(`\\b${x.code}\\b`, "i").test(a.name)));
-    if (!d) continue;
+    if (a.id === main?.id || a.id === aux?.id) continue;
+    const d = depts.find((x) => accountIsFor(a.name, x) && !out.some((o) => o.departmentId === x.id));
+    if (!d) {
+      out.push({ id: a.id, name: a.name, details: a.details, departmentId: null, departmentName: a.name, parts: [a.name] });
+      continue;
+    }
     const isSsf = d.code?.toUpperCase() === "SSF" || /saints support/i.test(d.name);
     out.push({ id: a.id, name: a.name, details: a.details, departmentId: d.id, departmentName: d.name, parts: isSsf ? [d.code || "SSF", "Needy"] : [d.name] });
   }
@@ -107,7 +119,7 @@ export async function loadFund(fund: FundAccount, year: number, upto: number, de
     const full = e.settleAmount ?? e.amount;
     const share = e.splits.length
       ? e.splits.filter((s) => s.accountId === accountId).reduce((a, s) => a + s.amount, 0)
-      : e.settleAccountId ? (e.settleAccountId === accountId ? full : 0) : (e.departmentId === fund.departmentId || e.forDepartmentId === fund.departmentId) ? full : 0;
+      : e.settleAccountId ? (e.settleAccountId === accountId ? full : 0) : fund.departmentId && (e.departmentId === fund.departmentId || e.forDepartmentId === fund.departmentId) ? full : 0;
     if (!share) continue;
     put(spendSide, e.title, e.settleDate!.getUTCMonth(), share, { id: e.id, refNo: e.refNo, title: e.title, amount: r2(share), date: e.settleDate!.toISOString().slice(0, 10) });
   }

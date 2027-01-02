@@ -14,6 +14,8 @@ import { saveFundOpening } from "@/app/(app)/accounts/actions";
 const THEMES = [
   { grad: "from-teal-700 via-teal-600 to-emerald-600", icon: "text-teal-600", link: "text-teal-700", dots: ["bg-teal-500", "bg-emerald-400", "bg-cyan-400", "bg-sky-400", "bg-lime-400"] },
   { grad: "from-violet-700 via-purple-600 to-fuchsia-600", icon: "text-violet-600", link: "text-violet-700", dots: ["bg-violet-500", "bg-fuchsia-400", "bg-indigo-400", "bg-pink-400", "bg-purple-300"] },
+  { grad: "from-sky-700 via-sky-600 to-blue-600", icon: "text-sky-600", link: "text-sky-700", dots: ["bg-sky-500", "bg-blue-400", "bg-cyan-400", "bg-indigo-400", "bg-teal-400"] },
+  { grad: "from-amber-700 via-amber-600 to-orange-600", icon: "text-amber-600", link: "text-amber-700", dots: ["bg-amber-500", "bg-orange-400", "bg-yellow-400", "bg-rose-400", "bg-lime-400"] },
 ];
 
 export async function FundView({ fund, tabKey, theme, year, upto, canEdit, currency, tabs }: {
@@ -48,7 +50,7 @@ export async function FundView({ fund, tabKey, theme, year, upto, canEdit, curre
     <>
       <PageHeader
         title={fund.name}
-        subtitle={<>{fund.departmentName}, {period}{fund.details ? <> · <span className="text-muted">{fund.details}</span></> : null}</>}
+        subtitle={<>{fund.departmentId ? `${fund.departmentName}, ` : ""}{period}{fund.details ? <> · <span className="text-muted">{fund.details}</span></> : null}</>}
         actions={
           <>
             <Link href={`/print/accounts?account=${tabKey}&year=${year}&upto=${upto}`} target="_blank" className="btn-secondary"><Printer size={16} /> Print</Link>
@@ -197,7 +199,7 @@ export async function FundView({ fund, tabKey, theme, year, upto, canEdit, curre
               { kind: "balance", key: "bal", label: "Balance at month end", cells: v.monthEnd.slice(0, upto), end: s.balance },
             ]}
           />
-          <p className="border-t border-slate-100 px-5 py-3 text-xs text-muted">Income comes from {fund.departmentName}&apos;s confirmed income records; expenses are payments recorded from {fund.name}.</p>
+          <p className="border-t border-slate-100 px-5 py-3 text-xs text-muted">{fund.departmentId ? <>Income comes from {fund.departmentName}&apos;s confirmed income records</> : <>Income is what was recorded into {fund.name}</>}; expenses are payments recorded from {fund.name}.</p>
         </section>
       </div>
     </>

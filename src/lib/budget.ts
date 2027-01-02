@@ -19,7 +19,7 @@ const r2 = (n: number) => Math.round(n * 100) / 100;
 /** Accounts holding departments' own money, not church funds */
 export async function ownMoneyAccounts() {
   const [aux, funds] = await Promise.all([auxiliaryAccount(), fundAccounts()]);
-  return new Set([...(aux ? [aux.id] : []), ...funds.map((f) => f.id)]);
+  return new Set([...(aux ? [aux.id] : []), ...funds.filter((f) => f.departmentId).map((f) => f.id)]);
 }
 
 type Paid = { amount: number; settleAmount: number | null; settledAt: Date | null; settleAccountId: string | null; splits: { accountId: string; amount: number }[] };

@@ -16,7 +16,7 @@ export type AccountTab = { key: string; name: string; tone: string };
 export function AccountTabs({ tabs, current, year, upto }: { tabs: AccountTab[]; current: string; year: number; upto: number }) {
   if (tabs.length < 2) return null;
   return (
-    <nav className="mb-4 flex gap-1 overflow-x-auto rounded-2xl bg-slate-100 p-1" aria-label="Accounts">
+    <nav className="mb-4 flex flex-wrap gap-1 rounded-2xl sm:flex-nowrap sm:overflow-x-auto bg-slate-100 p-1" aria-label="Accounts">
       {tabs.map((t) => {
         const on = t.key === current;
         return (
@@ -40,7 +40,7 @@ export async function PeriodBar({ account, year, upto }: { account: string; year
     <div className="card mb-6 flex flex-wrap items-center gap-3 p-3">
       <YearPicker account={account} year={year} current={now.getFullYear()} recordYears={recordYears} />
       <span className="text-xs font-semibold uppercase tracking-wide text-muted">Up to</span>
-      <div className="flex flex-1 flex-wrap gap-1">
+      <div className="flex basis-full flex-wrap gap-1 sm:flex-1 sm:basis-0">
         {MONTHS.map((name, i) => {
           const n = i + 1, off = n > maxMonth;
           return off ? (

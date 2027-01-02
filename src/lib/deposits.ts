@@ -1,4 +1,5 @@
 import "server-only";
+import { accountIsFor } from "./account-names";
 import { db } from "./db";
 import { loadMonth, r2, ymd, type MonthSheet } from "./offerings";
 
@@ -112,7 +113,7 @@ export async function loadDeposits(year: number, month: number) {
     ...funds.map((f, i) => [`fund:${f.id}`, { label: `${f.name} expenses`, short: f.name, color: FUND_CAT_COLORS[i % FUND_CAT_COLORS.length]!, note: `Paid out of ${f.name}`, lines: new Map() }] as const),
   ]);
   const fundFor = (deptIds: string[], account: string) =>
-    funds.find((f) => deptIds.includes(f.id) || account.toLowerCase().includes(f.name.toLowerCase()) || (f.code && new RegExp(`\\b${f.code}\\b`, "i").test(account)));
+    funds.find((f) => deptIds.includes(f.id) || accountIsFor(account, f));
   for (const e of expenses) {
     const w = weekOf(e.settleDate!);
     const full = e.settleAmount ?? e.amount;
