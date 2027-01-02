@@ -311,6 +311,8 @@ model Request {
   forDepartment   Department?       @relation("SpentForDepartment", fields: [forDepartmentId], references: [id])
   /// Set on an Administration expense that pays District: the first day of the month it covers
   districtFor     DateTime?
+  /// Same, for an expense that pays Conference
+  conferenceFor   DateTime?
   /// How a payment / receipt was spread across church accounts (one row when it all came from one account)
   splits          PaymentSplit[]
   lineItems       LineItem[]
@@ -730,7 +732,8 @@ model AccountYear {
   accountId      String
   year           Int
   broughtForward Float
-  /// Brought forward for a fund's other parts, e.g. { "Needy": 2208 } on the SSF account
+  /// Parts of the balance: a fund's others, e.g. { "Needy": 2208 } on the SSF account; on the Main account what is
+  /// still owed out of it, { "District": 500, "Conference": 900 }
   parts          Json?
   note           String?
   setById        String?

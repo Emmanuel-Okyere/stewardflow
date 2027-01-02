@@ -43,14 +43,15 @@ export async function saveRequest(_: unknown, fd: FormData): Promise<{ error?: s
   // A department that spends on behalf of others (e.g. Administration) must say which department an expense is for
   const dept = await db.department.findUnique({ where: { id: departmentId }, select: { spendsForOthers: true, name: true } });
   let forDepartmentId: string | null = null;
-  let districtFor: Date | null = null;
+  let districtFor: Date | null = null, conferenceFor: Date | null = null;
   if (type.category === "EXPENSE" && dept?.spendsForOthers) {
-    // a District payment says which month it covers, instead of a department
-    const dm = String(fd.get("districtFor") || "");
-    if (/^\d{4}-\d{2}$/.test(dm)) districtFor = new Date(`${dm}-01T00:00:00.000Z`);
-    forDepartmentId = districtFor ? null : String(fd.get("forDepartmentId") || "") || null;
+    // a District or Conference payment says which month it covers ("conference:2027-01"), instead of a department
+    const [, body, month] = String(fd.get("remitFor") || "").match(/^(district|conference):(\d{4}-(?:0[1-9]|1[0-2]))$/) ?? [];
+    if (body === "district") districtFor = new Date(`${month}-01T00:00:00.000Z`);
+    if (body === "conference") conferenceFor = new Date(`${month}-01T00:00:00.000Z`);
+    forDepartmentId = districtFor || conferenceFor ? null : String(fd.get("forDepartmentId") || "") || null;
   }
-  if (type.category === "EXPENSE" && dept?.spendsForOthers && !districtFor) {
+  if (type.category === "EXPENSE" && dept?.spendsForOthers && !districtFor && !conferenceFor) {
     const target = forDepartmentId
       ? await db.department.findFirst({ where: { AND: [{ id: forDepartmentId }, { id: { not: departmentId } }], isActive: true }, select: { id: true } })
       : null;
@@ -107,6 +108,7 @@ export async function saveRequest(_: unknown, fd: FormData): Promise<{ error?: s
     departmentId,
     forDepartmentId,
     districtFor,
+    conferenceFor,
     title,
     description: String(fd.get("description") || "").trim() || null,
     amount,

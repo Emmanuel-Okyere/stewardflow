@@ -34,7 +34,7 @@ export async function departmentSummary(departmentId: string, year: number) {
   const months = Array.from({ length: 12 }, () => 0);
   const church: SpendRow[] = [], ownSpend: SpendRow[] = [];
   for (const r of rows) {
-    if (r.districtFor) continue;
+    if (r.districtFor || r.conferenceFor) continue;
     const share = churchShare(r, own);
     const full = r.settledAt ? r.settleAmount ?? r.amount : r.amount;
     const date = r.settleDate ?? r.completedAt ?? r.submittedAt;

@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { ArrowRight, Inbox, FileClock, TrendingDown, TrendingUp, Sparkles, BellRing, HandCoins } from "lucide-react";
-import { districtStatus } from "@/lib/accounts";
+import { remitStatus } from "@/lib/accounts";
 import { requireUser } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { requireOrg } from "@/lib/org";
@@ -63,9 +63,10 @@ export default async function Dashboard() {
     .slice(0, 6);
   const maxBar = Math.max(1, ...deptBars.map((d) => d.total));
 
-  // District reminder for the treasury: last month's District money is paid in the first week
-  const district = user.canFinance ? await districtStatus().catch(() => null) : null;
-  const districtOpen = district ? [...district.overdue, ...district.due] : [];
+  // reminder for the treasury: last month's District and Conference money is paid in the first week
+  const remit = user.canFinance ? await remitStatus().catch(() => null) : null;
+  const remitOpen = remit ? [...remit.overdue, ...remit.due] : [];
+  const remitTo = [...new Set(remitOpen.map((m) => m.body))];
   const toConfirm = await db.request.findMany({ where: myAckWhere(user), orderBy: { ackDueAt: "asc" }, take: 3, select: { id: true, title: true, amount: true, settleAmount: true, currency: true } });
   const hour = new Date().getHours();
   const greet = hour < 12 ? "Good morning" : hour < 17 ? "Good afternoon" : "Good evening";
@@ -80,14 +81,14 @@ export default async function Dashboard() {
   return (
     <div className="space-y-8">
       <PushPrompt publicKey={pushPublicKey()} />
-      {districtOpen.length > 0 && (
-        <Link href="/accounts" className={`flex items-center gap-3 rounded-2xl p-4 ring-1 transition hover:shadow-md ${district!.overdue.length ? "bg-rose-50 ring-rose-200" : "bg-amber-50 ring-amber-200"}`}>
-          <BellRing size={20} className={district!.overdue.length ? "text-rose-600" : "text-amber-600"} />
+      {remitOpen.length > 0 && (
+        <Link href="/accounts" className={`flex items-center gap-3 rounded-2xl p-4 ring-1 transition hover:shadow-md ${remit!.overdue.length ? "bg-rose-50 ring-rose-200" : "bg-amber-50 ring-amber-200"}`}>
+          <BellRing size={20} className={remit!.overdue.length ? "text-rose-600" : "text-amber-600"} />
           <div className="flex-1 text-sm">
             <div className="font-bold text-ink">
-              {district!.overdue.length ? "District payment overdue" : "District payment due this week"}: {money(districtOpen.reduce((a, m) => a + m.balance, 0), org.currency)}
+              {remit!.overdue.length ? "Overdue" : "Due this week"}: {money(remitOpen.reduce((a, m) => a + m.balance, 0), org.currency)} to {remitTo.join(" and ")}
             </div>
-            <div className="text-muted">For {districtOpen.map((m) => m.label).join(", ")}. {districtOpen.some((m) => m.raised.length) ? "A requisition is in progress." : "Raise the Administration requisition."}</div>
+            <div className="text-muted">{remitTo.map((b) => `${b}: ${remitOpen.filter((m) => m.body === b).map((m) => m.label).join(", ")}`).join(" · ")}</div>
           </div>
           <ArrowRight size={18} className="text-muted" />
         </Link>

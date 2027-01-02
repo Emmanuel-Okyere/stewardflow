@@ -34,10 +34,10 @@ export function RequestForm({
   everyDepartment?: { id: string; name: string }[];
   currency: string;
   existingAttachments?: number;
-  /** pre-filled values for a new request, e.g. a District payment raised from the Accounts page */
-  preset?: { departmentId?: string; title?: string; amount?: number; districtFor?: string; description?: string };
+  /** pre-filled values for a new request, e.g. a District or Conference payment raised from the Accounts page */
+  preset?: { departmentId?: string; title?: string; amount?: number; remitFor?: string; description?: string };
   initial?: {
-    id: string; title: string; description: string | null; departmentId: string; forDepartmentId?: string | null; districtFor?: string | null; payee: string | null;
+    id: string; title: string; description: string | null; departmentId: string; forDepartmentId?: string | null; remitFor?: string | null; payee: string | null;
     neededBy: string | null; amount: number; items: Item[]; expenseNature?: string | null;
   };
 }) {
@@ -50,9 +50,9 @@ export function RequestForm({
   const [files, setFiles] = useState<{ name: string; size: number; tooBig: boolean }[]>([]);
   const [deptId, setDeptId] = useState(initial?.departmentId ?? (preset?.departmentId && departments.some((d) => d.id === preset.departmentId) ? preset.departmentId : departments[0]?.id ?? ""));
   const [forDeptId, setForDeptId] = useState(initial?.forDepartmentId ?? "");
-  const [districtFor, setDistrictFor] = useState(initial?.districtFor ?? preset?.districtFor ?? "");
-  // the last 12 months, newest first, for "This pays District for"
-  const districtMonths = useMemo(() => {
+  const [remitFor, setRemitFor] = useState(initial?.remitFor ?? preset?.remitFor ?? ""); // "district:2027-01"
+  // the last 12 months, newest first, for paying District or Conference
+  const remitMonths = useMemo(() => {
     const now = new Date();
     return Array.from({ length: 13 }, (_, i) => {
       const d = new Date(Date.UTC(now.getFullYear(), now.getMonth() - i, 1));
@@ -96,7 +96,7 @@ export function RequestForm({
   // e.g. Administration: its expenses must say which department they're for
   const spendsFor = type.category === "EXPENSE" ? departments.find((d) => d.id === deptId && d.spendsForOthers) : undefined;
   const expense = type.category === "EXPENSE";
-  const budgetFor = !expense || (spendsFor && districtFor) ? "" : spendsFor ? forDeptId : deptId;
+  const budgetFor = !expense || (spendsFor && remitFor) ? "" : spendsFor ? forDeptId : deptId;
   const budgetName = [...departments, ...everyDepartment].find((d) => d.id === budgetFor)?.name;
   const position = budgets?.positions[budgetFor];
 
@@ -126,19 +126,23 @@ export function RequestForm({
             <div className="space-y-3 rounded-xl border border-brand-200 bg-brand-50/50 p-3">
               <div className="sm:flex sm:items-center sm:gap-4">
                 <div className="mb-2 sm:mb-0 sm:w-56">
-                  <label className="label !mb-0.5">District payment?</label>
-                  <p className="text-xs text-muted">Choose the month if this pays District&apos;s share.</p>
+                  <label className="label !mb-0.5">District or Conference?</label>
+                  <p className="text-xs text-muted">Choose the month if this pays their share.</p>
                 </div>
                 <div className="flex-1">
-                  <select name="districtFor" value={districtFor} onChange={(e) => setDistrictFor(e.target.value)} className="input">
+                  <select name="remitFor" value={remitFor} onChange={(e) => setRemitFor(e.target.value)} className="input">
                     <option value="">No, it&apos;s spending for a department</option>
-                    {districtMonths.map((m) => <option key={m.v} value={m.v}>Yes, pays District for {m.l}</option>)}
+                    {(["District", "Conference"] as const).map((b) => (
+                      <optgroup key={b} label={b}>
+                        {remitMonths.map((m) => <option key={m.v} value={`${b.toLowerCase()}:${m.v}`}>Pays {b} for {m.l}</option>)}
+                      </optgroup>
+                    ))}
                   </select>
                 </div>
               </div>
-              {districtFor ? (
+              {remitFor ? (
                 <p className="rounded-lg bg-white px-3 py-2 text-xs text-brand-800 ring-1 ring-brand-200">
-                  Once approved and the payment is recorded, {districtMonths.find((m) => m.v === districtFor)?.l ?? "that month"} is marked as paid to District on the Accounts page.
+                  Once approved and the payment is recorded, {remitMonths.find((m) => m.v === remitFor.split(":")[1])?.l ?? "that month"} is marked as paid to {remitFor.startsWith("conference") ? "Conference" : "District"} on the Accounts page.
                 </p>
               ) : (
                 <div className="sm:flex sm:items-center sm:gap-4">

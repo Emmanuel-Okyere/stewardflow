@@ -23,12 +23,17 @@ export async function saveOpening(_: R, fd: FormData): Promise<R> {
   }
   const amount = num(fd.get("broughtForward"));
   if (amount === null || Number.isNaN(amount)) return { error: "Enter the balance brought forward, e.g. 2,582.90" };
+  // on the Main account: how much of it is still owed to District and Conference
+  const parts: Record<string, number> = {};
+  for (const name of ["District", "Conference"]) {
+    const raw = String(fd.get(`part_${name}`) ?? "").trim();
+    const n = raw ? num(raw) : 0;
+    if (n === null || Number.isNaN(n) || n < 0) return { error: `Check the amount for ${name}` };
+    parts[name] = n;
+  }
   const note = String(fd.get("note") || "").trim() || null;
-  await db.accountYear.upsert({
-    where: { accountId_year: { accountId, year } },
-    create: { accountId, year, broughtForward: amount, note, setById: user.id },
-    update: { broughtForward: amount, note, setById: user.id },
-  });
+  const data = { broughtForward: amount, parts, note, setById: user.id };
+  await db.accountYear.upsert({ where: { accountId_year: { accountId, year } }, create: { accountId, year, ...data }, update: data });
   revalidatePath("/accounts");
   return { ok: "Balance brought forward saved" };
 }

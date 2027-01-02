@@ -207,17 +207,19 @@ export default async function PrintAccounts({ searchParams }: { searchParams: Pr
         <Block title="SYSTEMATIC (LOCAL SHARE)" rows={v.income.systematic.rows} cells={v.income.systematic.cells} />
         <Block title="DEPARTMENTAL & OTHERS" rows={v.income.others.rows} cells={v.income.others.cells} />
         <Block title="DISTRICT FUNDS" rows={v.income.district.rows} cells={v.income.district.cells} />
+        <Block title="CONFERENCE FUNDS" rows={v.income.conference.rows} cells={v.income.conference.cells} />
         <h2 className="mb-1 mt-4 text-xs font-extrabold uppercase">Expenditure</h2>
         <Block title="ADMINISTRATIVE EXPENSES" rows={v.spend.admin.rows} cells={v.spend.admin.cells} />
         <Block title="DEPARTMENTAL EXPENSES" rows={v.spend.departmental.rows} cells={v.spend.departmental.cells} />
         <Block title="PAID TO DISTRICT" rows={v.spend.district.rows} cells={v.spend.district.cells} />
+        <Block title="PAID TO CONFERENCE" rows={v.spend.conference.rows} cells={v.spend.conference.cells} />
 
         <div className="block mt-5 grid grid-cols-3 gap-4">
           <table className="w-full border-collapse self-start">
             <thead><tr className="bg-slate-100"><th className="border border-slate-300 px-2 py-1 text-left">INCOME SUMMARY</th><th className="border border-slate-300 px-2 py-1 text-right">AMOUNT</th></tr></thead>
             <tbody>
               <L k="Systematic" v={s.systematic} /><L k="Departmental & others" v={s.others} />
-              <L k="Total (local)" v={s.systematic + s.others} b /><L k="District funds" v={s.district} />
+              <L k="Total (local)" v={s.systematic + s.others} b />{v.bodies.map((b) => <L key={b.key} k={`${b.name} funds`} v={b.income} />)}
               <L k="Total income for period" v={s.income} b />
             </tbody>
           </table>
@@ -225,18 +227,19 @@ export default async function PrintAccounts({ searchParams }: { searchParams: Pr
             <thead><tr className="bg-slate-100"><th className="border border-slate-300 px-2 py-1 text-left">EXPENDITURE SUMMARY</th><th className="border border-slate-300 px-2 py-1 text-right">AMOUNT</th></tr></thead>
             <tbody>
               <L k="Account charges" v={s.charges} /><L k="Local expenses" v={s.admin + s.departmental} />
-              <L k="Paid to District" v={s.districtPaid} />{s.adjOut > 0 && <L k="Adjustments" v={s.adjOut} />}
+              {v.bodies.map((b) => <L key={b.key} k={`Paid to ${b.name}`} v={b.paidOut} />)}{s.adjOut > 0 && <L k="Adjustments" v={s.adjOut} />}
               <L k="Total" v={s.expenditure} b />
             </tbody>
           </table>
           <table className="w-full border-collapse self-start">
             <thead><tr className="bg-slate-100"><th className="border border-slate-300 px-2 py-1 text-left">ACCOUNT SUMMARY FOR THE PERIOD</th><th className="border border-slate-300 px-2 py-1 text-right">TOTAL</th></tr></thead>
             <tbody>
-              <L k={`BBF from Dec. ${year - 1}`} v={s.broughtForward} />{s.deposits > 0 && <L k="Deposits" v={s.deposits} />}
+              <L k={`BBF from Dec. ${year - 1}`} v={s.broughtForward} />
+              {v.bodies.filter((b) => b.opening > 0).map((b) => <L key={b.key} k={`   of which ${b.name}`} v={b.opening} />)}{s.deposits > 0 && <L k="Deposits" v={s.deposits} />}
               <L k="Interest" v={s.interest} /><L k="Income" v={s.income} />{s.adjIn > 0 && <L k="Adjustments" v={s.adjIn} />}
               <L k="Total income" v={s.totalIncome} b /><L k="Expenditure" v={s.expenditure} />
-              <L k="District funds @ local" v={s.atLocal} /><L k="Total account balance" v={s.accountBalance} b />
-              <L k="District funds to be paid" v={s.toBePaid} /><L k="Total local balance" v={s.localBalance} b />
+              {v.bodies.map((b) => <L key={b.key} k={`${b.name} funds @ local`} v={b.atLocal} />)}<L k="Total account balance" v={s.accountBalance} b />
+              {v.bodies.map((b) => <L key={b.key} k={`${b.name} funds to be paid`} v={b.toBePaid} />)}<L k="Total local balance" v={s.localBalance} b />
             </tbody>
           </table>
         </div>

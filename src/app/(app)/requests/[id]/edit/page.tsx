@@ -39,7 +39,7 @@ export default async function EditRequest({ params }: { params: Promise<{ id: st
           description: r.description,
           departmentId: r.departmentId,
           forDepartmentId: r.forDepartmentId,
-          districtFor: r.districtFor ? r.districtFor.toISOString().slice(0, 7) : null,
+          remitFor: r.districtFor ? `district:${r.districtFor.toISOString().slice(0, 7)}` : r.conferenceFor ? `conference:${r.conferenceFor.toISOString().slice(0, 7)}` : null,
           payee: r.payee,
           neededBy: r.neededBy ? r.neededBy.toISOString().slice(0, 10) : null,
           amount: r.amount,

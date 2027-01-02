@@ -10,7 +10,7 @@ import { planTotals } from "./planning";
  *  - Taken: approved expenses, by the department the money is for
  *  - Waiting: expenses still in approval
  * Only church funds count. Money paid from Auxiliary, Welfare or SSF is the department's own and is shown
- * by its account balance instead. District payments aren't a department's spending.
+ * by its account balance instead. District and Conference payments aren't a department's spending.
  */
 export type DeptBudget = { allocated: number | null; taken: number; waiting: number; left: number | null };
 
@@ -44,7 +44,7 @@ export async function yearExpenses(year: number, departmentIds?: string[]) {
     },
     select: {
       id: true, refNo: true, title: true, status: true, amount: true, settleAmount: true, settleDate: true, settledAt: true, completedAt: true, submittedAt: true,
-      settleAccountId: true, departmentId: true, forDepartmentId: true, districtFor: true,
+      settleAccountId: true, departmentId: true, forDepartmentId: true, districtFor: true, conferenceFor: true,
       requester: { select: { name: true } }, settleAccount: { select: { name: true } },
       splits: { select: { accountId: true, amount: true, account: { select: { name: true } } } },
     },
@@ -67,7 +67,7 @@ export async function deptBudgets(year: number, opts: { departmentIds?: string[]
   for (const id of opts.departmentIds ?? []) at(id);
   for (const p of plans) if (p.budgetLines.length) at(p.departmentId).allocated = r2((at(p.departmentId).allocated ?? 0) + planTotals(p.budgetLines).approved);
   for (const r of rows) {
-    if (r.id === opts.without || r.districtFor) continue;
+    if (r.id === opts.without || r.districtFor || r.conferenceFor) continue;
     const b = at(r.forDepartmentId ?? r.departmentId);
     if (r.status === "APPROVED") b.taken = r2(b.taken + churchShare(r, own));
     else b.waiting = r2(b.waiting + churchShare(r, own));
